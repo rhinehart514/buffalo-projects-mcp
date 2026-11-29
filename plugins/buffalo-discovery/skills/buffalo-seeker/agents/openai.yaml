@@ -1,0 +1,10 @@
+interface:
+  display_name: "Buffalo seeker"
+  short_description: "Find Buffalo jobs and events"
+dependencies:
+  tools:
+    - type: "mcp"
+      value: "buffalo-discovery"
+      description: "Free public Buffalo Projects discovery"
+      transport: "streamable_http"
+      url: "https://buffaloprojects.com/mcp"

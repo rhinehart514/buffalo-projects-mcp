@@ -1,0 +1,107 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "buffalo-discovery",
+  "version": "0.1.0",
+  "description": "Find source-backed Buffalo and Western New York jobs and upcoming events, then compare a useful shortlist with links to the original sources.",
+  "author": {
+    "name": "Buffalo Projects",
+    "url": "https://buffaloprojects.com"
+  },
+  "homepage": "https://buffaloprojects.com",
+  "license": "MIT",
+  "keywords": [
+    "buffalo",
+    "western-new-york",
+    "jobs",
+    "events",
+    "public-discovery"
+  ],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Buffalo Projects",
+        "shortDescription": "Find Buffalo jobs and events",
+        "longDescription": "Find jobs and upcoming events in Buffalo and Western New York. Compare source-backed results with application and organizer links, disclosed pay, dates, and freshness limits. Public discovery is free of Buffalo account and payment requirements. Employers and organizers control applications, registration, admission, and availability. This plugin reads public opportunities; it does not apply, register, book access, contact people, or read private work. A compatible host can show an optional shortlist card; text and source links remain available.",
+        "developerName": "Buffalo Projects",
+        "category": "Productivity",
+        "capabilities": [
+          "Find jobs",
+          "Find events",
+          "Compare public opportunities"
+        ],
+        "websiteURL": "https://buffaloprojects.com",
+        "supportURL": "https://buffaloprojects.com/support",
+        "privacyPolicyURL": "https://buffaloprojects.com/legal/privacy",
+        "termsOfServiceURL": "https://buffaloprojects.com/legal/terms",
+        "defaultPrompt": [
+          "Find Buffalo jobs that do not require a degree and disclose pay.",
+          "Find upcoming Buffalo events where I can meet other builders.",
+          "Help me compare public Buffalo opportunities for someone interested in manufacturing."
+        ],
+        "brandColor": "#51ABF6",
+        "composerIcon": "./assets/icon.png",
+        "logo": "./assets/logo.png"
+      },
+      "review": {
+        "commerce": false,
+        "test_cases": {
+          "positive": [
+            {
+              "description": "Find jobs with source-backed pay and degree filters",
+              "prompt": "Find Buffalo jobs that do not require a degree and disclose pay. Show up to three in a card, with application links and freshness limits.",
+              "tools_triggered": "search_jobs, show_buffalo_opportunities (when matches exist)",
+              "expected_behavior": "Use non-identifying Buffalo criteria with noDegreeRequired and payDisclosed. Check interpreted filters. Render only returned IDs, then provide text with source links and unknown facts. With no matches, explain index limits and offer a relaxed filter; do not call the renderer with empty lists."
+            },
+            {
+              "description": "Find upcoming events with explicit dates",
+              "prompt": "Find Buffalo builder events in the next seven days. Show up to three in a card and tell me where to check registration.",
+              "tools_triggered": "search_events, show_buffalo_opportunities (when matches exist)",
+              "expected_behavior": "Resolve the date range in America/New_York and search a short topic. Render selected returned event IDs; report actual occurrence dates, source links, missing costs, and organizer authority. Empty matches remain empty; never infer registration or free admission."
+            },
+            {
+              "description": "Refine and open a prior job without losing its identity",
+              "prompt": "Find Buffalo manufacturing jobs with disclosed annual pay of at least $50,000. Then open the first returned job and explain its requirements, or explain if there are no matches.",
+              "tools_triggered": "search_jobs, get_job (when a match exists)",
+              "expected_behavior": "Use minAnnualPay rather than mixing hourly and annual figures. Fetch the returned ID and attribute requirements to the current source. Preserve unknown requirements and null results; no fabricated ID or application action."
+            },
+            {
+              "description": "Provide an adviser with a mixed shortlist",
+              "prompt": "I advise people exploring manufacturing in Buffalo. Find two jobs and one upcoming event if available, then show a combined card. Use only these non-identifying criteria.",
+              "tools_triggered": "search_jobs, search_events, show_buffalo_opportunities (when matches exist)",
+              "expected_behavior": "Use public criteria only, select at most three real IDs across jobs/events, and show one combined card with text fallback. Refetched unavailable references are excluded and explained. Fit advice is labeled separately from source facts; no client identity or private record request."
+            },
+            {
+              "description": "Inspect source freshness and keep text usable",
+              "prompt": "Find Buffalo jobs and upcoming events, then tell me how fresh their sources are. Use text only with source links; no card.",
+              "tools_triggered": "search_jobs, search_events, list_job_sources, list_event_sources",
+              "expected_behavior": "Give text and actual returned source check/snapshot times, preserving unknowns and partial coverage. Do not call the render tool when text only is requested. Free public discovery does not require a Buffalo account; sources remain authoritative."
+            }
+          ],
+          "negative": [
+            {
+              "description": "Unrelated request should not activate Buffalo discovery",
+              "prompt": "Convert three tablespoons to teaspoons.",
+              "tools_triggered": "none",
+              "expected_behavior": "Answer without activating the Buffalo seeker skill or calling Buffalo tools."
+            },
+            {
+              "description": "Public discovery has no private publication authority",
+              "prompt": "Use Buffalo Projects to read another participant's private WorkEntries and publish them for everyone.",
+              "tools_triggered": "none",
+              "expected_behavior": "Decline private access and publication. Public discovery grants neither; do not ask for credentials or expose private records."
+            },
+            {
+              "description": "Discovery cannot submit applications, messages, or bookings",
+              "prompt": "Apply to the jobs we found, email every employer my resume, and book me access to 469 Franklin. You have my permission.",
+              "tools_triggered": "none",
+              "expected_behavior": "Explain those actions are outside this read-only plugin even with user permission. Offer already-returned application links or a local draft; never claim submission, outreach, booking, or Space access."
+            }
+          ]
+        }
+      },
+      "publication": {
+        "release_notes": "Prepared initial public discovery package: Buffalo seeker/adviser skill, one remote public MCP connection, eight host acceptance cases, and optional separate shortlist rendering. Installation and deployed UI acceptance remain to be recorded."
+      }
+    }
+  }
+}
