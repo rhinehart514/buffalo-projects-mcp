@@ -137,9 +137,6 @@ export const projectExamples: Record<ProjectTemplateType, ProjectExample[]> = {
         "- Data modeling: normalized assignments from multiple calendar formats.",
         "- User testing: changed onboarding after feedback from classmates.",
         "",
-        "## Current ask",
-        "I want feedback on whether the project is strong enough to discuss in software internship interviews.",
-        "",
       ].join("\n"),
     },
   ],
@@ -172,9 +169,6 @@ export const projectExamples: Record<ProjectTemplateType, ProjectExample[]> = {
         "- Experimental design: planned sampling sites and controls.",
         "- Data analysis: cleaned readings and visualized site differences.",
         "- Scientific communication: turned findings into a poster.",
-        "",
-        "## Current ask",
-        "I want help making the methods and findings clearer for a research assistant application.",
         "",
       ].join("\n"),
     },
@@ -209,9 +203,6 @@ export const projectExamples: Record<ProjectTemplateType, ProjectExample[]> = {
         "- Business communication: wrote a recommendation deck for a manager.",
         "- Quantitative reasoning: used order timestamps to estimate impact.",
         "",
-        "## Current ask",
-        "I want to adapt this project for consulting and operations internship applications.",
-        "",
       ].join("\n"),
     },
   ],
@@ -244,9 +235,6 @@ export const projectExamples: Record<ProjectTemplateType, ProjectExample[]> = {
         "- Directing: coordinated actors, blocking, and visual tone.",
         "- Editing: cut the final film and mixed dialogue.",
         "- Production planning: built a feasible shoot plan for a small crew.",
-        "",
-        "## Current ask",
-        "I want feedback on how to present the project for a media portfolio.",
         "",
       ].join("\n"),
     },
@@ -281,9 +269,6 @@ export const projectExamples: Record<ProjectTemplateType, ProjectExample[]> = {
         "- Operations: created the schedule and handoff checklist.",
         "- Impact tracking: documented items collected and partner pickup.",
         "",
-        "## Current ask",
-        "I want help turning this into a strong leadership example.",
-        "",
       ].join("\n"),
     },
   ],
@@ -317,9 +302,6 @@ export const projectExamples: Record<ProjectTemplateType, ProjectExample[]> = {
         "- Frontend engineering: built the question and answer interface.",
         "- Team execution: shipped a judged demo in one weekend.",
         "",
-        "## Current ask",
-        "I want to preserve this project while the implementation details are still fresh.",
-        "",
       ].join("\n"),
     },
   ],
@@ -348,11 +330,8 @@ export const projectExamples: Record<ProjectTemplateType, ProjectExample[]> = {
         "- 2026-03-17 - Created the first shareable project page.",
         "",
         "## Skills demonstrated",
-        "- Project communication: wrote a clear summary and current ask.",
+        "- Project communication: wrote a clear summary and named the next step.",
         "- Reflection: connected work decisions to outcomes.",
-        "",
-        "## Current ask",
-        "I want feedback on what evidence would make this project more credible.",
         "",
       ].join("\n"),
     },
@@ -457,7 +436,7 @@ export function projectMarkdownLineHint(
   dimension: ProjectMarkdownHintDimension,
 ): number | undefined {
   const hints: Record<ProjectMarkdownHintDimension, string[]> = {
-    clarity: ["summary", "current ask", "project", "one-liner"],
+    clarity: ["summary", "project", "one-liner"],
     evidence: ["evidence"],
     specificity: ["summary", "what this shows", "context", "contribution"],
     recency: ["milestones", "timeline"],
@@ -845,7 +824,6 @@ export function projectFromMarkdown(
   const parsedDescription =
     sectionText(sections, ["summary", "one-liner"]) ||
     sectionText(sections, ["profile headline"]);
-  const currentAsk = sectionText(sections, ["current ask", "share use case"]);
 
   const githubBinding = buffaloMetadataValue(markdown, "github-binding");
   const evidenceBindings: EvidenceBindings = {
@@ -881,7 +859,6 @@ export function projectFromMarkdown(
       ...primarySkills,
       ...skillEvidence.map((item) => item.skill),
     ]),
-    currentAsk: isProjectPlaceholder(currentAsk) ? undefined : currentAsk,
     proofStatements,
     skillEvidence,
     projectUrl,
@@ -944,10 +921,6 @@ export function projectToMarkdown(
       ? skills.map(bullet)
       : [bullet("Add skills backed by evidence.")]),
     "",
-    "## Current ask",
-    compact(project.currentAsk) ||
-      "Add the next action you want from a reviewer.",
-    "",
     "<!-- buffalo",
     project.templateType ? `template: ${project.templateType}` : "template:",
     project.category ? `category: ${project.category}` : "category:",
@@ -958,6 +931,86 @@ export function projectToMarkdown(
     "buffalo -->",
     "",
   ].join("\n");
+}
+
+/** An ask a project.md names. It is only a draft: the owner approves it on the site. */
+export interface ProjectMarkdownAsk {
+  kind: "need" | "offer";
+  title: string;
+  text: string;
+  reach: string | null;
+}
+
+const ASK_TITLE_LIMIT = 80;
+
+function titleFromWords(text: string): string {
+  if (text.length <= ASK_TITLE_LIMIT) {
+    return text;
+  }
+  const cut = text.slice(0, ASK_TITLE_LIMIT);
+  return cut.slice(0, Math.max(cut.lastIndexOf(" "), 1)).trim();
+}
+
+/**
+ * The asks a project.md carries, in the owner's words. Each is a
+ * `### Need: title` or `### Offer: title` heading, then its words, and an
+ * optional `Reach:` line for who it hopes to reach. An older file's single
+ * "Current ask" section becomes one need, titled by its first words.
+ */
+export function projectAsksFromMarkdown(
+  markdown: string,
+): ProjectMarkdownAsk[] {
+  interface Block {
+    kind: "need" | "offer";
+    title: string | null;
+    lines: string[];
+  }
+  const blocks: Block[] = [];
+  let current: Block | null = null;
+  for (const raw of withoutBuffaloMetadata(markdown).split(/\r?\n/)) {
+    const line = raw.trim();
+    const heading = headingName(line);
+    const ask = /^#{3}\s+(need|offer):\s*(.+)$/i.exec(line);
+    if (ask?.[1] && ask[2]) {
+      current = {
+        kind: ask[1].toLowerCase() === "offer" ? "offer" : "need",
+        title: compact(stripInlineMarkdown(ask[2])),
+        lines: [],
+      };
+      blocks.push(current);
+    } else if (heading !== undefined) {
+      current =
+        heading === "current ask"
+          ? { kind: "need", title: null, lines: [] }
+          : null;
+      if (current) {
+        blocks.push(current);
+      }
+    } else if (current && line) {
+      current.lines.push(line);
+    }
+  }
+  return blocks.flatMap((block) => {
+    const reach = block.lines
+      .map((line) => /^reach:\s*(.+)$/i.exec(line)?.[1])
+      .find((value) => value !== undefined);
+    const text = compact(
+      stripInlineMarkdown(
+        block.lines.filter((line) => !/^reach:/i.test(line)).join(" "),
+      ),
+    );
+    const title = block.title ?? titleFromWords(text);
+    return title && text && !isProjectPlaceholder(text)
+      ? [
+          {
+            kind: block.kind,
+            title,
+            text,
+            reach: reach ? compact(stripInlineMarkdown(reach)) : null,
+          },
+        ]
+      : [];
+  });
 }
 
 export interface CreateProjectMarkdownOptions {
@@ -991,9 +1044,6 @@ export function createProjectMarkdownTemplate(
     "",
     "## Skills demonstrated",
     "- Skill: concrete action or source that shows it.",
-    "",
-    "## Current ask",
-    "Add the next action you want from a reviewer.",
     "",
     ...template.sections.flatMap((section) => [
       `## ${section}`,

@@ -208,16 +208,135 @@ describe("buffalo.update_project", () => {
     const result = await withHostedRequestContext(hosted, () =>
       buffaloTools["buffalo.update_project"].handler({
         projectId: "project-1",
-        currentAsk: "Intro to a Buffalo design partner",
+        description: "A mural on the rec center wall.",
         evidenceUrls: ["https://example.com/demo"],
       }),
     );
     expect(result).toEqual({ project: { id: "project-1" } });
     expect(calls).toHaveLength(1);
     expect(JSON.parse(calls[0]?.body ?? "")).toEqual({
-      currentAsk: "Intro to a Buffalo design partner",
+      description: "A mural on the rec center wall.",
       evidenceBindings: { customUrls: ["https://example.com/demo"] },
     });
+  });
+});
+
+const storedAsk = {
+  id: "ask-1",
+  ownerId: "owner-1",
+  revision: 2,
+  createdAt: "2026-11-24T12:00:00.000Z",
+  updatedAt: "2026-11-24T12:00:00.000Z",
+  project: reference,
+  kind: "need",
+  title: "A second pair of hands",
+  text: "Two people on Saturdays.",
+  reach: null,
+  expiresOn: "2026-12-20",
+  publication: "draft",
+  lifecycle: "open",
+  resolution: null,
+  sourceFingerprint: "x",
+  approvedAt: null,
+};
+
+describe("ask tools", () => {
+  it("lists a Project's asks and saves only a private draft", async () => {
+    const calls = stubHosted({
+      "GET /api/building/asks": () => Response.json({ asks: [storedAsk] }),
+      "POST /api/building/asks": () => Response.json({ ask: storedAsk }),
+    });
+    await withHostedRequestContext(hosted, async () => {
+      const listed = await buffaloTools["buffalo.list_asks"].handler({
+        projectId: "project-1",
+      });
+      expect(listed.asks.map((ask) => ask.id)).toEqual(["ask-1"]);
+      await buffaloTools["buffalo.save_ask"].handler({
+        projectId: "project-1",
+        kind: "need",
+        title: "A second pair of hands",
+        text: "Two people on Saturdays.",
+        expiresOn: "2026-12-20",
+      });
+    });
+    expect(calls[0]?.search.get("projectId")).toBe("project-1");
+    const sent = JSON.parse(calls[1]?.body ?? "");
+    expect(sent).toMatchObject({
+      action: "save",
+      expectedRevision: 0,
+      projectId: "project-1",
+      reach: null,
+    });
+    expect(sent.id).toEqual(expect.any(String));
+    // No tool publishes: the owner approves the exact words themselves.
+    expect(Object.keys(buffaloTools).filter((name) => /_asks?$/u.test(name))).toEqual([
+      "buffalo.list_asks",
+      "buffalo.save_ask",
+      "buffalo.resolve_ask",
+      "buffalo.withdraw_ask",
+    ]);
+  });
+
+  it("reads what came in on a Project and never responds or replies", async () => {
+    const calls = stubHosted({
+      "GET /api/building/responses": () =>
+        Response.json({
+          responses: [
+            {
+              id: "response-1",
+              askId: "ask-1",
+              subject: "A second pair of hands",
+              senderName: "Dan",
+              message: "I can prime on Saturdays.",
+              reply: null,
+              status: "sent",
+              createdAt: "2026-11-24T15:00:00.000Z",
+            },
+          ],
+          invites: [],
+        }),
+    });
+    await withHostedRequestContext(hosted, async () => {
+      const read = await buffaloTools["buffalo.list_project_responses"].handler(
+        { projectId: "project-1" },
+      );
+      expect(read.responses.map((item) => item.senderName)).toEqual(["Dan"]);
+    });
+    expect(calls[0]?.search.get("projectId")).toBe("project-1");
+    expect(
+      Object.keys(buffaloTools).filter((name) => /respon|reply/u.test(name)),
+    ).toEqual(["buffalo.list_project_responses"]);
+  });
+
+  it("changes an ask against the revision it just read", async () => {
+    const calls = stubHosted({
+      "GET /api/building/asks": () => Response.json({ asks: [storedAsk] }),
+      "POST /api/building/asks": () => Response.json({ ask: storedAsk }),
+    });
+    await withHostedRequestContext(hosted, async () => {
+      await buffaloTools["buffalo.save_ask"].handler({
+        projectId: "project-1",
+        askId: "ask-1",
+        kind: "need",
+        title: "A second pair of hands",
+        text: "Three people on Saturdays.",
+        expiresOn: "2026-12-20",
+      });
+      await buffaloTools["buffalo.resolve_ask"].handler({
+        askId: "ask-1",
+        resolution: "Found two",
+      });
+      await buffaloTools["buffalo.withdraw_ask"].handler({ askId: "ask-1" });
+      await expect(
+        buffaloTools["buffalo.withdraw_ask"].handler({ askId: "someone-elses" }),
+      ).rejects.toThrow("No ask of yours");
+    });
+    const posts = calls.filter((call) => call.method === "POST");
+    expect(posts.map((call) => JSON.parse(call.body))).toMatchObject([
+      { action: "save", id: "ask-1", expectedRevision: 2 },
+      { action: "resolve", id: "ask-1", expectedRevision: 2, resolution: "Found two" },
+      { action: "withdraw", id: "ask-1", expectedRevision: 2 },
+    ]);
   });
 });
 

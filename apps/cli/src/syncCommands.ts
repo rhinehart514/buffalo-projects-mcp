@@ -526,7 +526,6 @@ async function createHostedProjectForPush(
       category: project.category,
       primarySkills: (project.primarySkills ?? []).slice(0, 8),
       proofStatements: (project.proofStatements ?? []).slice(0, 4),
-      currentAsk: project.currentAsk,
       projectUrl: project.projectUrl,
       githubRepoUrl: project.githubRepoUrl,
       coverImageUrl: project.coverImageUrl,
@@ -641,14 +640,29 @@ export async function pushProject(options: CliOptions): Promise<number> {
     remoteKind: repository ? "hosted-http" : "local-file",
     publicUrl:
       pushed?.url ?? (repository ? remotePath : `file://${remotePath}`),
+    asks: pushed?.asks,
   };
+  // An ask in the file is only ever a private draft; its owner publishes it on the site.
+  const askNotes = pushed?.asks
+    ? [
+        ...(pushed.asks.drafted > 0
+          ? [
+              `${pushed.asks.drafted} ask${pushed.asks.drafted === 1 ? "" : "s"} saved as ${pushed.asks.drafted === 1 ? "a draft" : "drafts"}. Publish them on the project page.`,
+            ]
+          : []),
+        ...pushed.asks.skipped.map((note) => `ask skipped: ${note}`),
+      ]
+    : [];
 
   if (options.json) {
     printJson(result);
   } else if (repository && pushed?.url) {
-    ok("pushed to your work page", [`→ live at ${displayUrl(pushed.url)}`]);
+    ok("pushed to your work page", [
+      `→ live at ${displayUrl(pushed.url)}`,
+      ...askNotes,
+    ]);
   } else {
-    ok("pushed", [remotePath]);
+    ok("pushed", [remotePath, ...askNotes]);
   }
   return 0;
 }

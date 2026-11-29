@@ -63,10 +63,6 @@ interface BuilderResponse {
   } | null;
 }
 
-interface VouchCountResponse {
-  count?: unknown;
-}
-
 function isString(value: unknown): value is string {
   return typeof value === "string";
 }
@@ -77,10 +73,6 @@ function isNumber(value: unknown): value is number {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object";
-}
-
-function isNonnegativeInteger(value: unknown): value is number {
-  return isNumber(value) && Number.isInteger(value) && value >= 0;
 }
 
 function trimmedText<T>(value: T): string | undefined {
@@ -157,8 +149,7 @@ export function summarizeVelocity(
 
 /**
  * Best-effort builder identity for the velocity result (and its rendered
- * profile card). Reads the authenticated builder + vouch list from the
- * hosted API; on any failure returns null and the velocity summary ships
+ * profile card). Reads the authenticated builder from the hosted API; on any failure returns null and the velocity summary ships
  * without identity. Only fields that actually exist are included — the
  * profile card renders missing fields as nothing.
  */
@@ -169,10 +160,7 @@ export async function fetchVelocityBuilder() {
   }
   const host = config.baseUrl.replace(/\/+$/g, "");
   try {
-    const [meResponse, vouchesResponse] = await Promise.all([
-      hostedFetch("/api/builder/me"),
-      hostedFetch("/api/builder/me/vouches?view=count"),
-    ]);
+    const meResponse = await hostedFetch("/api/builder/me");
     if (!meResponse.ok) {
       return null;
     }
@@ -183,14 +171,7 @@ export async function fetchVelocityBuilder() {
     const name = trimmedText(me.builder.name);
     const handle = trimmedText(me.builder.handle);
     const headline = trimmedText(me.builder.oneLiner);
-    let vouchCount: number | undefined;
-    if (vouchesResponse.ok) {
-      const data: VouchCountResponse = await vouchesResponse.json();
-      if (isNonnegativeInteger(data.count)) {
-        vouchCount = data.count;
-      }
-    }
-    if (!name && !handle && !headline && vouchCount === undefined) {
+    if (!name && !handle && !headline) {
       return null;
     }
     const builder: VelocityBuilder = {};
@@ -203,9 +184,6 @@ export async function fetchVelocityBuilder() {
     }
     if (headline) {
       builder.headline = headline;
-    }
-    if (vouchCount !== undefined) {
-      builder.vouchCount = vouchCount;
     }
     return builder;
   } catch {

@@ -93,7 +93,7 @@ const checks: DensityCheck[] = [
     id: "evidence",
     label: "Evidence",
     question: "Can someone inspect that the work exists?",
-    points: 15,
+    points: 20,
     strength: "Inspectable source",
     gap: "Add live work, a repository, screenshot, deck, notebook, or doc.",
     suggestedFix:
@@ -111,7 +111,7 @@ const checks: DensityCheck[] = [
     id: "outcomes",
     label: "Outcomes",
     question: "Did the work produce a signal or outcome?",
-    points: 15,
+    points: 20,
     strength: "Proof-backed claims",
     gap: "Add proof statements that explain what the project demonstrates.",
     suggestedFix:
@@ -153,18 +153,6 @@ const checks: DensityCheck[] = [
     gap: "Add a milestone or update describing what changed most recently.",
     suggestedFix: "Add a milestone describing what changed most recently.",
     passes: (project: Project) => Boolean(project.milestones?.length),
-  },
-  {
-    id: "clarity",
-    label: "Clarity",
-    question: "Can a reviewer understand the project quickly?",
-    points: 10,
-    strength: "Current ask is actionable",
-    gap: "Add the next action you want from a reviewer.",
-    suggestedFix:
-      "Name the next action you want: feedback, referral, collaborator, mentor review, or interview discussion.",
-    passes: (project: Project) => meaningfulText(project.currentAsk, 20),
-    partial: (project: Project) => meaningfulText(project.currentAsk, 1),
   },
   {
     id: "recency",

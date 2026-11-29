@@ -121,7 +121,6 @@ function render(data: VelocityData): void {
   const handle = asText(builder.handle);
   const headline = asText(builder.headline);
   const profileUrl = asText(builder.profileUrl);
-  const vouchCount = asCount(builder.vouchCount);
 
   if (name || handle || headline || profileUrl) {
     const head = el("div", "card-head");
@@ -189,18 +188,6 @@ function render(data: VelocityData): void {
     if (latestDate) {
       row.appendChild(el("span", "meta-date", latestDate));
     }
-    meta.appendChild(row);
-  }
-  if (vouchCount !== undefined && vouchCount > 0) {
-    const row = el("div", "meta-row");
-    row.appendChild(el("span", "meta-label", "Vouched"));
-    row.appendChild(
-      el(
-        "span",
-        "meta-value",
-        `${vouchCount} ${vouchCount === 1 ? "vouch" : "vouches"} on record`,
-      ),
-    );
     meta.appendChild(row);
   }
   if (meta.childElementCount > 0) {

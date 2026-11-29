@@ -72,7 +72,6 @@ describe("CLI hosted project repositories", () => {
                 resumeBullet: "Built the hosted project.",
               },
               shareToken: "server-only-share-credential",
-              openRoles: ["designer"],
               createdAt: "2026-08-25T00:00:00.000Z",
               lastActiveAt: "2026-08-25T00:00:00.000Z",
             },
@@ -94,7 +93,6 @@ describe("CLI hosted project repositories", () => {
         privacy: "private",
         order: 3,
         builderRole: "Builder",
-        openRoles: ["designer"],
       },
     ]);
     expect(projects[0]).not.toHaveProperty("applicationAssets");
@@ -196,5 +194,28 @@ describe("CLI hosted project repositories", () => {
     await expect(repository.read()).rejects.toMatchObject({
       name: "TimeoutError",
     });
+  });
+
+  it("passes along what became of the asks a pushed file named", async () => {
+    const repository = createHttpProjectSyncRepository({
+      baseUrl: "https://buffaloprojects.com",
+      projectId: "project-1",
+      fetchImpl: async () =>
+        Response.json({
+          markdown: "# Changed",
+          hash: "h",
+          asks: { drafted: 1, skipped: ["Studio hours: too many open asks"] },
+        }),
+    });
+    await expect(repository.write("# Changed")).resolves.toMatchObject({
+      asks: { drafted: 1, skipped: ["Studio hours: too many open asks"] },
+    });
+    const plain = createHttpProjectSyncRepository({
+      baseUrl: "https://buffaloprojects.com",
+      projectId: "project-1",
+      fetchImpl: async () =>
+        Response.json({ markdown: "# Changed", hash: "h", asks: "nonsense" }),
+    });
+    expect(await plain.write("# Changed")).not.toHaveProperty("asks");
   });
 });

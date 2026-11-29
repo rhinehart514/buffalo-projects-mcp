@@ -181,9 +181,6 @@ export function ProjectPreview({
               )
             : h("p", { className: "muted" }, "No skills named yet."),
         ),
-        project.currentAsk
-          ? h(Panel, { title: "Current Ask" }, h("p", null, project.currentAsk))
-          : null,
         metric ? h(Panel, { title: "Metric" }, metric) : null,
       ),
     ),

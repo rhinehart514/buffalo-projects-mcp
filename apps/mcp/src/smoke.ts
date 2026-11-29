@@ -286,14 +286,6 @@ const hostedServer = createServer(async (request, response) => {
     return;
   }
 
-  if (
-    url.pathname === "/api/builder/me/vouches" &&
-    url.searchParams.get("view") === "count"
-  ) {
-    response.end(JSON.stringify({ count: 2 }));
-    return;
-  }
-
   if (url.pathname === "/api/builder/me/vouch-tokens") {
     vouchPayload = await readJsonBody(request);
     response.statusCode = 201;
@@ -467,7 +459,7 @@ const appsVelocityResult = await appsClient.callTool({
 const appsVelocity = appsVelocityResult.structuredContent as {
   totalEntries?: number;
   byDay?: Record<string, number>;
-  builder?: { handle?: string; profileUrl?: string; vouchCount?: number };
+  builder?: { handle?: string; profileUrl?: string };
 };
 assert(
   Array.isArray(appsVelocityResult.content) &&
@@ -484,9 +476,8 @@ assert(
 );
 assert(
   appsVelocity.builder?.handle === "smoke-builder" &&
-    appsVelocity.builder?.profileUrl === `${hostedBaseUrl}/b/smoke-builder` &&
-    appsVelocity.builder?.vouchCount === 2,
-  "get_work_summary structuredContent carries builder identity and vouch count",
+    appsVelocity.builder?.profileUrl === `${hostedBaseUrl}/b/smoke-builder`,
+  "get_work_summary structuredContent carries builder identity",
 );
 await appsClient.close();
 await appsServer.close();

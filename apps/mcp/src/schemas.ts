@@ -1,4 +1,5 @@
 import {
+  askCommandSchema,
   projectTemplateTypeSchema,
   projectModelChangeSchema,
   mcpProjectReferenceSchema as projectReferenceSchema,
@@ -129,10 +130,35 @@ export const updateProjectInputSchema = hostedReadInputSchema.extend({
   projectId: z.string().min(1),
   description: z.string().max(2000).optional(),
   primarySkills: z.array(z.string().min(1).max(160)).max(12).optional(),
-  currentAsk: z.string().max(500).optional(),
   proofStatements: z.array(z.string().min(1).max(160)).max(12).optional(),
   githubRepoUrl: z.string().url().optional(),
   evidenceUrls: z.array(z.string().url()).optional(),
+});
+
+const saveAskCommand = askCommandSchema.options[0];
+
+export const listAsksInputSchema = hostedReadInputSchema.extend({
+  projectId: recordIdSchema,
+});
+
+/** The words of an ask; with askId it edits that ask, otherwise it makes a new draft. */
+export const saveAskInputSchema = hostedReadInputSchema.extend({
+  projectId: recordIdSchema,
+  askId: recordIdSchema.optional(),
+  kind: saveAskCommand.shape.kind,
+  title: saveAskCommand.shape.title,
+  text: saveAskCommand.shape.text,
+  reach: saveAskCommand.shape.reach.optional(),
+  expiresOn: saveAskCommand.shape.expiresOn,
+});
+
+export const resolveAskInputSchema = hostedReadInputSchema.extend({
+  askId: recordIdSchema,
+  resolution: z.string().trim().max(1000).optional(),
+});
+
+export const withdrawAskInputSchema = hostedReadInputSchema.extend({
+  askId: recordIdSchema,
 });
 
 export const projectBriefInputSchema = hostedReadInputSchema.extend({

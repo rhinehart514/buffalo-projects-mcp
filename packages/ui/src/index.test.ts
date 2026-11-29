@@ -57,7 +57,6 @@ describe("renderProjectPreviewHtml", () => {
       project: {
         ...project,
         category: "small-business",
-        currentAsk: "Review the neighborhood interview guide.",
         description: "",
         evidence: [
           { type: "demo", source: "local-demo.mov", caption: "" },
@@ -88,7 +87,7 @@ describe("renderProjectPreviewHtml", () => {
 
     expect(html).toContain("business case");
     expect(html).toContain("No summary written yet.");
-    expect(html).toContain("Review the neighborhood interview guide.");
+    expect(html).not.toContain("Current Ask");
     expect(html).toContain("Interviews");
     expect(html).toContain("12");
     expect(html).toContain("Reviewed with two block-club organizers.");

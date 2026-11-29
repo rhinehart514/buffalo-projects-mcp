@@ -35,6 +35,8 @@ export interface ProjectRemoteSnapshot {
   hash: string;
   url?: string;
   updatedAt?: string;
+  /** Asks the pushed file named: how many became private drafts, and why any did not. */
+  asks?: { drafted: number; skipped: string[] };
 }
 
 export interface ProjectMarkdownSyncRepository {

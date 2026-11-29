@@ -118,7 +118,6 @@ describe("shared schemas", () => {
           invitedBy: "builder-1",
         },
       ],
-      openRoles: ["designer"],
       createdAt: "2026-08-25T00:00:00.000Z",
       lastActiveAt: "2026-08-26T00:00:00.000Z",
     });
@@ -128,7 +127,6 @@ describe("shared schemas", () => {
       privacy: "private",
       order: 0,
       builderRole: "Builder",
-      openRoles: ["designer"],
     });
     expect(parsed).not.toHaveProperty("shareToken");
     expect(parsed).not.toHaveProperty("applicationAssets");
@@ -175,15 +173,13 @@ describe("shared schemas", () => {
         evidenceBindings: { instagramHandle: "retired" },
       }).success,
     ).toBe(false);
-    expect(
-      projectUpdateInputSchema.safeParse({
-        openRoles: ["designer", "developer"],
-      }).success,
-    ).toBe(true);
-    expect(
-      projectUpdateInputSchema.safeParse({ openRoles: ["retired-role"] })
-        .success,
-    ).toBe(false);
+    // Asks are their own records; a Project update cannot carry one.
+    for (const retired of [{ currentAsk: "Need a tester" }, { openRoles: ["designer"] }]) {
+      expect(projectUpdateInputSchema.safeParse(retired).success).toBe(false);
+      expect(
+        projectCreateInputSchema.safeParse({ title: "A", ...retired }).success,
+      ).toBe(false);
+    }
   });
 
   it("strips contact fields from unsubscribed rows", () => {

@@ -63,93 +63,44 @@ describe("MCP work helpers", () => {
     });
   });
 
-  it("reads only the count projection for the profile-card vouch total", async () => {
+  it("reads the builder's identity only, never a vouch count", async () => {
     const fetchMock = vi.fn(
       async (input: string | URL | Request, _init?: RequestInit) => {
-      const url = String(input);
-      if (url.endsWith("/api/builder/me")) {
-        return Response.json({
-          builder: {
-            name: "Builder",
-            handle: "builder",
-            oneLiner: "Ships useful work.",
-          },
-        });
-      }
-      if (url.endsWith("/api/builder/me/vouches?view=count")) {
-        return Response.json({ count: 2 });
-      }
-      return Response.json({ error: "unexpected endpoint" }, { status: 404 });
+        const url = String(input);
+        if (url.endsWith("/api/builder/me")) {
+          return Response.json({
+            builder: {
+              name: "Builder",
+              handle: "builder",
+              oneLiner: "Ships useful work.",
+            },
+          });
+        }
+        return Response.json({ error: "unexpected endpoint" }, { status: 404 });
       },
     );
     vi.stubGlobal("fetch", fetchMock);
 
-    await expect(
-      withHostedRequestContext(
-        {
-          baseUrl: "https://buffalo.test",
-          token: "builder-token",
-        },
-        () => fetchVelocityBuilder(),
-      ),
-    ).resolves.toMatchObject({
+    const builder = await withHostedRequestContext(
+      {
+        baseUrl: "https://buffalo.test",
+        token: "builder-token",
+      },
+      () => fetchVelocityBuilder(),
+    );
+
+    expect(builder).toEqual({
+      name: "Builder",
       handle: "builder",
-      vouchCount: 2,
+      headline: "Ships useful work.",
+      profileUrl: "https://buffalo.test/b/builder",
     });
-    const countCall = fetchMock.mock.calls.find(([input]) =>
-      String(input).endsWith("/api/builder/me/vouches?view=count"),
-    );
-    expect(countCall).toBeDefined();
-    expect(new Headers(countCall?.[1]?.headers).get("authorization")).toBe(
-      "Bearer builder-token",
-    );
-    expect(countCall?.[1]).toMatchObject({ redirect: "error" });
+    expect(fetchMock.mock.calls.map(([input]) => String(input))).toEqual([
+      "https://buffalo.test/api/builder/me",
+    ]);
+    expect(
+      new Headers(fetchMock.mock.calls[0]?.[1]?.headers).get("authorization"),
+    ).toBe("Bearer builder-token");
+    expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({ redirect: "error" });
   });
-
-  it.each([
-    {
-      name: "genuine zero",
-      countResponse: Response.json({ count: 0 }),
-      expectedCount: 0,
-    },
-    {
-      name: "unavailable count",
-      countResponse: Response.json(
-        { error: "Vouch count unavailable" },
-        { status: 503 },
-      ),
-      expectedCount: undefined,
-    },
-  ])(
-    "does not turn $name into a false profile total",
-    async ({ countResponse, expectedCount }) => {
-      vi.stubGlobal(
-        "fetch",
-        vi.fn(async (input: string | URL | Request) => {
-          const url = String(input);
-          if (url.endsWith("/api/builder/me")) {
-            return Response.json({
-              builder: { name: "Builder", handle: "builder" },
-            });
-          }
-          return countResponse.clone();
-        }),
-      );
-
-      const builder = await withHostedRequestContext(
-        {
-          baseUrl: "https://buffalo.test",
-          token: "builder-token",
-        },
-        () => fetchVelocityBuilder(),
-      );
-
-      expect(builder).toMatchObject({ handle: "builder" });
-      if (expectedCount === undefined) {
-        expect(builder).not.toHaveProperty("vouchCount");
-      } else {
-        expect(builder).toHaveProperty("vouchCount", expectedCount);
-      }
-    },
-  );
 });

@@ -37,7 +37,6 @@ describe("scoreProjectDensity", () => {
       githubRepoUrl: "https://github.com/example/project",
       category: "software",
       stage: "building",
-      currentAsk: "Review the first useful workflow and tell me what to improve next.",
       proofStatements: ["A working public demo was reviewed.", "A first user used the workflow."],
       primarySkills: ["TypeScript", "Product design"],
       milestones: [

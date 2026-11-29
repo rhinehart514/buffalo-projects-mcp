@@ -5,7 +5,6 @@ export const velocityBuilderSchema = z.object({
   handle: z.string().optional(),
   headline: z.string().optional(),
   profileUrl: z.string().optional(),
-  vouchCount: z.number().optional(),
 });
 export const velocityDataSchema = z.looseObject({
   days: z.number().optional(),

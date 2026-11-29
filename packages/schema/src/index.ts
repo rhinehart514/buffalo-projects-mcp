@@ -144,7 +144,6 @@ export const projectSchema = z.object({
   builderRole: optionalFromNull(z.string()),
   category: optionalFromNull(projectCategorySchema),
   primarySkills: optionalFromNull(z.array(z.string().min(1))),
-  currentAsk: optionalFromNull(z.string()),
   proofStatements: optionalFromNull(z.array(z.string().min(1))),
   skillEvidence: optionalFromNull(z.array(skillEvidenceSchema)),
   projectUrl: optionalFromNull(httpUrlSchema),
@@ -170,7 +169,6 @@ export const projectSchema = z.object({
   ownerPageVisible: optionalFromNull(z.array(z.string())),
   // Curation controls placement and order independently of privacy.
   curation: optionalFromNull(projectCurationSchema),
-  openRoles: optionalFromNull(z.array(projectRoleSchema)),
   createdAt: z.coerce.date(),
   lastActiveAt: z.coerce.date(),
 });
@@ -200,11 +198,9 @@ export const projectCreateInputSchema = z
     category: projectCategorySchema.optional(),
     primarySkills: z.array(trimmedString(80)).max(8).optional(),
     proofStatements: z.array(trimmedString(240)).max(4).optional(),
-    currentAsk: optionalTrimmedString(500),
     projectUrl: httpUrlSchema.optional(),
     githubRepoUrl: httpUrlSchema.optional(),
     coverImageUrl: httpUrlSchema.optional(),
-    openRoles: z.array(projectRoleSchema).max(5).optional(),
     evidenceBindings: z
       .object({ customUrls: z.array(z.unknown()).optional() })
       .strict()
@@ -224,7 +220,6 @@ export const projectUpdateInputSchema = z
     builderRole: z.string().trim().max(500).optional(),
     category: projectCategorySchema.optional(),
     primarySkills: z.array(trimmedString(160)).max(12).optional(),
-    currentAsk: z.string().trim().max(500).optional(),
     proofStatements: z.array(trimmedString(160)).max(12).optional(),
     skillEvidence: z.array(skillEvidenceSchema).max(20).optional(),
     projectUrl: httpUrlSchema.optional(),
@@ -232,7 +227,6 @@ export const projectUpdateInputSchema = z
     coverImageUrl: httpUrlSchema.optional(),
     metricLabel: z.string().trim().max(500).optional(),
     metricValue: z.string().trim().max(500).optional(),
-    openRoles: z.array(projectRoleSchema).max(5).optional(),
     order: z.number().nonnegative().optional(),
     curation: projectCurationSchema.optional(),
     evidenceBindings: evidenceBindingsSchema.optional(),
@@ -273,6 +267,11 @@ export const vouchSchema = z.object({
   completedAt: z.coerce.date().nullable(),
   /** Owners may hide an attestation from their public profile. */
   visible: z.boolean().optional(),
+  /**
+   * Who hid it. Only the owner can show what the owner hid; a vouch hidden
+   * without this field was hidden by moderation.
+   */
+  hiddenBy: z.enum(["owner", "moderation"]).optional(),
 });
 
 export const VOUCH_SUBMISSION_LIMITS = {
@@ -364,6 +363,7 @@ export type Project = z.infer<typeof projectSchema>;
 export type Vouch = z.infer<typeof vouchSchema>;
 export type VouchSubmission = z.output<typeof vouchSubmissionSchema>;
 
+export * from "./asks";
 export * from "./building";
 export * from "./projectModel";
 export * from "./agentDelegation";

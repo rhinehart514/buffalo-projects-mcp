@@ -84,7 +84,7 @@ export function createBuffaloMcpServer(
     {
       title: "Buffalo Projects profile card",
       description:
-        "Inline profile card for buffalo.get_work_summary: builder identity, work-velocity heatmap, latest entry, vouches, and a link to the public record.",
+        "Inline profile card for buffalo.get_work_summary: builder identity, work-velocity heatmap, latest entry, and a link to the public record.",
       mimeType: RESOURCE_MIME_TYPE,
       _meta: {
         ui: {

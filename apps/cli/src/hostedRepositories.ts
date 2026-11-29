@@ -3,7 +3,7 @@ import {
   type ProjectMarkdownSyncRepository,
   type ProjectRemoteSnapshot,
 } from "@buffalo/core/sync";
-import { isString } from "@buffalo/schema";
+import { isString, projectFileAsksNoteSchema } from "@buffalo/schema";
 import { boundedFetch } from "@buffalo/project-client";
 export interface HttpProjectSyncRepositoryOptions {
   baseUrl: string;
@@ -18,6 +18,7 @@ interface HostedProjectWire {
   hash?: unknown;
   url?: unknown;
   updatedAt?: unknown;
+  asks?: unknown;
 }
 
 interface HostedSyncHeaders extends Record<string, string> {
@@ -42,12 +43,17 @@ function snapshotFromJson(data: HostedProjectWire): ProjectRemoteSnapshot {
     throw new Error("Hosted sync response did not include markdown and hash.");
   }
 
-  return {
+  const asks = projectFileAsksNoteSchema.safeParse(data["asks"]);
+  const snapshot: ProjectRemoteSnapshot = {
     markdown,
     hash,
     url: isString(data["url"]) ? data["url"] : undefined,
     updatedAt: isString(data["updatedAt"]) ? data["updatedAt"] : undefined,
   };
+  if (asks.success) {
+    snapshot.asks = asks.data;
+  }
+  return snapshot;
 }
 
 export function createHttpProjectSyncRepository(

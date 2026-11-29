@@ -40,7 +40,6 @@ interface CreatedProjectResponse {
 interface ProjectEnrichment {
   description?: string;
   primarySkills?: string[];
-  currentAsk?: string;
 }
 
 // Detect the distinct projects in a codebase and add the ones you choose.
@@ -155,12 +154,6 @@ async function enrichProjects(
     if (clack.isCancel(skills)) {
       return;
     }
-    const currentAsk = await clack.text({
-      message: "Current ask — what do you want a viewer to do? (enter to skip)",
-    });
-    if (clack.isCancel(currentAsk)) {
-      return;
-    }
 
     const body: ProjectEnrichment = {};
     if (isString(description) && description.trim()) {
@@ -172,9 +165,6 @@ async function enrichProjects(
         .map((s) => s.trim())
         .filter(Boolean)
         .slice(0, 8);
-    }
-    if (isString(currentAsk) && currentAsk.trim()) {
-      body["currentAsk"] = currentAsk.trim();
     }
     if (Object.keys(body).length === 0) {
       continue;

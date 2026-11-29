@@ -7,6 +7,7 @@ import {
   examplesForTemplate,
   findProjectExample,
   localDateString,
+  projectAsksFromMarkdown,
   projectFromMarkdown,
   projectMdFileName,
   projectMarkdownLineHint,
@@ -146,8 +147,17 @@ describe("project markdown contract", () => {
       title: "Neighborhood Signals",
       templateType: "business-case",
       category: "community",
-      currentAsk: "Connect us with one block-club historian.",
     });
+    // An ask is not a field of the Project; it is read apart, as a draft.
+    expect(parsed).not.toHaveProperty("currentAsk");
+    expect(projectAsksFromMarkdown(markdown)).toEqual([
+      {
+        kind: "need",
+        title: "Connect us with one block-club historian.",
+        text: "Connect us with one block-club historian.",
+        reach: null,
+      },
+    ]);
     expect(parsed.evidence?.map((item) => item.type)).toEqual([
       "repo",
       "loom",
@@ -194,7 +204,6 @@ describe("project markdown contract", () => {
     const markdown = projectToMarkdown(
       {
         ...parsed,
-        currentAsk: "Review the archive.",
         evidenceBindings: {
           customUrls: [
             "https://example.com/source",
@@ -305,5 +314,51 @@ describe("project markdown contract", () => {
     });
     expect(withMilestone).toContain("- Existing update");
     expect(withMilestone).toContain("- 2026-08-25 - Second update");
+  });
+
+  it("reads each titled ask in the owner's words, with who it hopes to reach", () => {
+    const markdown = [
+      "# Hamlin Park mural",
+      "",
+      "## Summary",
+      "A mural on the rec center wall.",
+      "",
+      "## Asks",
+      "### Need: A second pair of hands on the wall",
+      "I need two people on Saturdays in April.",
+      "Reach: Painters who live near Hamlin Park",
+      "",
+      "### Offer: Studio hours",
+      "Tuesday nights, free.",
+      "",
+      "### Need: Add what you need",
+      "",
+      "## Evidence",
+      "- https://example.com/wall",
+    ].join("\n");
+
+    expect(projectAsksFromMarkdown(markdown)).toEqual([
+      {
+        kind: "need",
+        title: "A second pair of hands on the wall",
+        text: "I need two people on Saturdays in April.",
+        reach: "Painters who live near Hamlin Park",
+      },
+      { kind: "offer", title: "Studio hours", text: "Tuesday nights, free.", reach: null },
+    ]);
+    expect(projectToMarkdown(projectFromMarkdown(markdown))).not.toContain(
+      "second pair of hands",
+    );
+  });
+
+  it("drops an older file's placeholder ask and a template carries none", () => {
+    expect(
+      projectAsksFromMarkdown(
+        "# A\n\n## Current ask\nAdd the next action you want from a reviewer.\n",
+      ),
+    ).toEqual([]);
+    expect(projectAsksFromMarkdown(createProjectMarkdownTemplate())).toEqual(
+      [],
+    );
   });
 });

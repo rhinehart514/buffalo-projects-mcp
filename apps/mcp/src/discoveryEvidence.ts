@@ -215,7 +215,7 @@ function projectProofGaps(
       nextAction:
         "Ask a mentor, teammate, user, or organizer to vouch for a specific claim after the project is added.",
       whyItMatters:
-        "Vouches turn self-reported work into externally validated work.",
+        "A vouch is what a named person said about the work. It shows as not confirmed.",
     });
   }
 
