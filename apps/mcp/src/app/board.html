@@ -1,0 +1,377 @@
+<!doctype html>
+<!--
+  Buffalo Projects board: MCP App view, rendered by hosts in a sandboxed
+  iframe when an agent calls buffalo.board. Self-contained: inline CSS, the
+  bundled script inlined by scripts/build-app.mjs, no network. Every read and
+  write goes through the server's tools.
+
+  Theming: the host's style variables when it sends them, otherwise light and
+  dark fallbacks that follow the host's theme (data-theme on <html>).
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Buffalo Projects board</title>
+    <style>
+      :root {
+        --bp-canvas: var(--color-background-primary, #ffffff);
+        --bp-raised: var(--color-background-secondary, #f6f6f5);
+        --bp-text: var(--color-text-primary, #171717);
+        --bp-text-2: var(--color-text-secondary, #5c5c5c);
+        --bp-text-3: var(--color-text-tertiary, #8a8a8a);
+        --bp-line: var(--color-border-primary, rgba(0, 0, 0, 0.08));
+        --bp-ring: var(--color-ring-primary, #1668e8);
+        --bp-blue: #1668e8;
+        --bp-red: var(--color-text-danger, #c8331f);
+        --bp-amber: var(--color-text-warning, #b45d00);
+        --bp-green: var(--color-text-success, #18794e);
+        --bp-grey: #a3a3a3;
+        --bp-radius: var(--border-radius-md, 8px);
+        --bp-sans: var(
+          --font-sans,
+          "Geist",
+          ui-sans-serif,
+          system-ui,
+          -apple-system,
+          "Segoe UI",
+          sans-serif
+        );
+        --bp-size: var(--font-text-sm-size, 13px);
+        --bp-size-xs: var(--font-text-xs-size, 12px);
+        color-scheme: light dark;
+      }
+      [data-theme="dark"] {
+        --bp-canvas: var(--color-background-primary, #141414);
+        --bp-raised: var(--color-background-secondary, #1c1c1c);
+        --bp-text: var(--color-text-primary, #f2f2f2);
+        --bp-text-2: var(--color-text-secondary, #a8a8a8);
+        --bp-text-3: var(--color-text-tertiary, #767676);
+        --bp-line: var(--color-border-primary, rgba(255, 255, 255, 0.08));
+        --bp-red: var(--color-text-danger, #f26b55);
+        --bp-amber: var(--color-text-warning, #f0a043);
+        --bp-green: var(--color-text-success, #4cc38a);
+        --bp-grey: #6b6b6b;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        background: transparent;
+      }
+      body {
+        font-family: var(--bp-sans);
+        font-size: var(--bp-size);
+        line-height: 1.45;
+        color: var(--bp-text);
+        -webkit-font-smoothing: antialiased;
+      }
+      button,
+      select {
+        font: inherit;
+        color: inherit;
+      }
+      button:focus-visible,
+      select:focus-visible,
+      a:focus-visible {
+        outline: 2px solid var(--bp-ring);
+        outline-offset: 1px;
+      }
+
+      .board {
+        background: var(--bp-canvas);
+        border-radius: var(--bp-radius);
+        padding: 14px 16px 10px;
+      }
+      .head {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 12px;
+        margin-bottom: 10px;
+      }
+      .title {
+        font-weight: var(--font-weight-semibold, 600);
+        font-size: var(--font-text-md-size, 14px);
+      }
+      .totals {
+        color: var(--bp-text-2);
+        font-variant-numeric: tabular-nums;
+      }
+      .serious {
+        color: var(--bp-red);
+      }
+      .quiet {
+        color: var(--bp-text-3);
+      }
+
+      .section-label {
+        font-size: var(--bp-size-xs);
+        color: var(--bp-text-3);
+        margin: 12px 0 4px;
+      }
+      ul {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+
+      .call {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        gap: 2px 12px;
+        align-items: center;
+        padding: 8px 0;
+        border-top: 1px solid var(--bp-line);
+      }
+      .call:first-child {
+        border-top: 0;
+      }
+      .call-title {
+        font-weight: var(--font-weight-medium, 500);
+      }
+      .call-meta {
+        grid-column: 1;
+        color: var(--bp-text-2);
+        font-size: var(--bp-size-xs);
+      }
+      .call-actions {
+        grid-row: 1 / span 2;
+        grid-column: 2;
+        display: flex;
+        gap: 6px;
+      }
+
+      .row {
+        border-top: 1px solid var(--bp-line);
+      }
+      .row:first-child {
+        border-top: 0;
+      }
+      .row-main {
+        display: grid;
+        grid-template-columns: minmax(0, 1.4fr) auto auto auto;
+        gap: 4px 14px;
+        align-items: center;
+        width: 100%;
+        padding: 8px 0;
+        background: none;
+        border: 0;
+        text-align: left;
+        cursor: pointer;
+      }
+      .row-main:hover .name {
+        text-decoration: underline;
+        text-underline-offset: 2px;
+      }
+      .name {
+        font-weight: var(--font-weight-medium, 500);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .next {
+        grid-column: 1 / -1;
+        color: var(--bp-text-2);
+        font-size: var(--bp-size-xs);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .cell {
+        white-space: nowrap;
+        font-variant-numeric: tabular-nums;
+      }
+      .stage-left {
+        color: var(--bp-text-3);
+      }
+
+      .condition {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        white-space: nowrap;
+      }
+      .dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--bp-grey);
+        flex: none;
+      }
+      [data-condition="decide"] .dot {
+        background: var(--bp-blue);
+        box-shadow: 0 0 0 2px color-mix(in srgb, var(--bp-blue) 25%, transparent);
+      }
+      [data-condition="failing"] .dot {
+        background: var(--bp-red);
+      }
+      [data-condition="failing"] {
+        color: var(--bp-red);
+      }
+      [data-condition="risk"] .dot,
+      [data-condition="stalled"] .dot {
+        background: var(--bp-amber);
+      }
+      [data-condition="moving"] .dot {
+        background: var(--bp-blue);
+      }
+
+      .work {
+        padding: 2px 0 10px 12px;
+        border-left: 2px solid var(--bp-line);
+        margin: 0 0 8px 2px;
+      }
+      .item {
+        display: grid;
+        grid-template-columns: 62px minmax(0, 1fr) auto;
+        gap: 2px 10px;
+        align-items: center;
+        padding: 6px 0;
+      }
+      .sev {
+        font-size: var(--bp-size-xs);
+        color: var(--bp-text-3);
+        text-transform: capitalize;
+      }
+      .sev[data-severity="critical"],
+      .sev[data-severity="high"] {
+        color: var(--bp-red);
+      }
+      .sev[data-severity="medium"] {
+        color: var(--bp-amber);
+      }
+      .item-title {
+        overflow-wrap: anywhere;
+      }
+      .item-with {
+        grid-column: 2;
+        color: var(--bp-text-3);
+        font-size: var(--bp-size-xs);
+      }
+      .item-actions {
+        grid-row: 1 / span 2;
+        grid-column: 3;
+        display: flex;
+        gap: 6px;
+        align-items: center;
+      }
+      .error {
+        grid-column: 2 / -1;
+        color: var(--bp-red);
+        font-size: var(--bp-size-xs);
+      }
+      .more,
+      .foot {
+        color: var(--bp-text-3);
+        font-size: var(--bp-size-xs);
+        padding-top: 4px;
+      }
+      .foot {
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+        border-top: 1px solid var(--bp-line);
+        margin-top: 8px;
+        padding-top: 8px;
+      }
+
+      .btn {
+        border: 1px solid var(--bp-line);
+        background: var(--bp-raised);
+        border-radius: var(--border-radius-sm, 6px);
+        padding: 3px 9px;
+        font-size: var(--bp-size-xs);
+        cursor: pointer;
+        white-space: nowrap;
+      }
+      .btn:hover {
+        border-color: var(--bp-text-3);
+      }
+      .btn[disabled] {
+        opacity: 0.5;
+        cursor: default;
+      }
+      .btn-primary {
+        background: var(--bp-blue);
+        border-color: var(--bp-blue);
+        color: #fff;
+      }
+      .link {
+        background: none;
+        border: 0;
+        padding: 0;
+        color: var(--bp-text-2);
+        text-decoration: underline;
+        text-underline-offset: 2px;
+        cursor: pointer;
+        font-size: var(--bp-size-xs);
+      }
+      select.hand {
+        border: 1px solid var(--bp-line);
+        background: var(--bp-raised);
+        border-radius: var(--border-radius-sm, 6px);
+        padding: 2px 4px;
+        font-size: var(--bp-size-xs);
+        max-width: 140px;
+      }
+      .empty {
+        color: var(--bp-text-2);
+        padding: 6px 0;
+      }
+      .sr {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip: rect(0 0 0 0);
+      }
+
+      /* A narrow chat column or a phone: the numbers wrap under the name. */
+      @media (max-width: 520px) {
+        .row-main {
+          grid-template-columns: minmax(0, 1fr) auto;
+        }
+        .row-main .cell-stage {
+          grid-column: 1;
+          grid-row: 2;
+        }
+        .row-main .cell-work {
+          grid-column: 2;
+          grid-row: 2;
+          text-align: right;
+        }
+        .next {
+          grid-row: 3;
+        }
+        .item {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .sev,
+        .item-with,
+        .item-actions,
+        .error {
+          grid-column: 1;
+          grid-row: auto;
+        }
+        .call {
+          grid-template-columns: 1fr;
+        }
+        .call-actions {
+          grid-column: 1;
+          grid-row: auto;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main id="root" class="board" aria-live="polite">
+      <p class="empty">Loading the board…</p>
+    </main>
+    <!--__APP_SCRIPT__-->
+  </body>
+</html>

@@ -63,7 +63,7 @@ function gitignoreCovers(gitignore: string, relPath: string): boolean {
     .some((line) => line === top || line === `${top}/` || line === relPath);
 }
 
-function contextTarget(argv: readonly string[]): {
+export function contextTarget(argv: readonly string[]): {
   absolute: string;
   relPath: string;
 } {

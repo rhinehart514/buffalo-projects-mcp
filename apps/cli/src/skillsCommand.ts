@@ -286,6 +286,24 @@ export async function discoverAgentSkills({
   return found;
 }
 
+/** A key minted for one agent on the project record (`bpk_…`). */
+export function isAgentKey(token: string): boolean {
+  return token.startsWith("bpk_");
+}
+
+/** Every source's skills as one list for an agent's key, the first of a name winning. */
+export function recordSkills(found: readonly FoundSkills[]): AgentSkill[] {
+  const byName = new Map<string, AgentSkill>();
+  for (const part of found) {
+    for (const skill of part.skills) {
+      if (!byName.has(skill.name)) {
+        byName.set(skill.name, skill);
+      }
+    }
+  }
+  return [...byName.values()].slice(0, 300);
+}
+
 function plural(count: number): string {
   return `${count} agent skill${count === 1 ? "" : "s"}`;
 }
@@ -348,6 +366,25 @@ async function syncSkills(
     });
   }
   const live = await session(options);
+  if (isAgentKey(live.token)) {
+    // An agent's own key: its skills go on the record, where people run them.
+    const response = await live.fetch("/api/agent-keys/self/skills", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ skills: recordSkills(found) }),
+    });
+    if (!response.ok) {
+      throw hostedActionError(response, "sync your agent skills", live.baseUrl);
+    }
+    const count = recordSkills(found).length;
+    if (options.json) {
+      printJson({ ok: true, record: true, count });
+    } else {
+      console.log(`✓ ${plural(count)} on the record`);
+      console.log("People on your projects can now run them across projects.");
+    }
+    return 0;
+  }
   for (const part of found) {
     const response = await live.fetch("/api/agent-skills", {
       method: "PUT",

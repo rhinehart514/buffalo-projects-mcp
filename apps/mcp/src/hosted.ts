@@ -141,10 +141,13 @@ export function hostedProjectRepository() {
 export async function hostedFetch(
   path: string,
   init: RequestInit = {},
+  /** For a call that waits on purpose, such as a long read of signals. */
+  options: { timeoutMs?: number } = {},
 ): Promise<Response> {
   return createAuthenticatedFetch({
     ...hostedReadConfig(),
-    timeoutMs: httpTimeoutMs(process.env["BUFFALO_HTTP_TIMEOUT_MS"]),
+    timeoutMs:
+      options.timeoutMs ?? httpTimeoutMs(process.env["BUFFALO_HTTP_TIMEOUT_MS"]),
   })(path, init);
 }
 

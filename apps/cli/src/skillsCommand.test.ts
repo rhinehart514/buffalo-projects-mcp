@@ -10,6 +10,7 @@ import {
   descriptionHash,
   discoverAgentSkills,
   parseSkillFrontmatter,
+  recordSkills,
   skillsCommand,
 } from "./skillsCommand";
 
@@ -168,5 +169,69 @@ describe("buffalo skills", () => {
       "buffalo skills sync [--dir <path>] [--dry-run] [--json]",
     );
     expect(usage()).toContain("buffalo skills list");
+  });
+});
+
+describe("buffalo skills sync with an agent's key", () => {
+  let root = "";
+  beforeEach(async () => {
+    vi.spyOn(console, "log").mockImplementation(() => undefined);
+    root = await mkdtemp(join(tmpdir(), "bp-agent-skills-"));
+    await mkdir(join(root, "seo"), { recursive: true });
+    await writeFile(
+      join(root, "seo", "SKILL.md"),
+      "---\nname: seo\ndescription: Audits a site.\nposts: [seo]\n---\n\nSecret steps.\n",
+    );
+  });
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+    await rm(root, { recursive: true, force: true });
+  });
+
+  it("puts the skills on the record, once, without their instructions", async () => {
+    vi.stubEnv("BUFFALO_TOKEN", "bpk_koda01.secretsecretsecretsecret");
+    const sent: { path: string; body: string }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+        const request = new Request(input, init);
+        sent.push({
+          path: new URL(request.url).pathname,
+          body: await request.text(),
+        });
+        return Response.json({ synced: 1 });
+      }),
+    );
+    const code = await skillsCommand(
+      "sync",
+      ["skills", "sync", "--json", "--dir", root],
+      parseOptions(["--json"]),
+    );
+    expect(code).toBe(0);
+    expect(sent.map((call) => call.path)).toEqual([
+      "/api/agent-keys/self/skills",
+    ]);
+    expect(sent[0]?.body).toContain('"name":"seo"');
+    expect(sent[0]?.body).not.toContain("Secret steps");
+  });
+
+  it("keeps the first skill of a name across sources", () => {
+    const skill = (name: string, description: string) => ({
+      name,
+      description,
+      hash: descriptionHash(description),
+      posts: [],
+    });
+    expect(
+      recordSkills([
+        { source: "personal", skills: [skill("seo", "mine")] },
+        {
+          source: "repo:me/app",
+          skills: [skill("seo", "repo"), skill("deploy", "d")],
+        },
+      ]).map((s) => `${s.name}:${s.description}`),
+    ).toEqual(["seo:mine", "deploy:d"]);
   });
 });

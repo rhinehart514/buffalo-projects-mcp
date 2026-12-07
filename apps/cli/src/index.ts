@@ -19,13 +19,16 @@ import {
 import {
   agentCommand,
   briefCommand,
+  connect,
   focusCommand,
   goalCommand,
   modelCommand,
   moveCommand,
   partCommand,
+  projectIdFor,
   taskCommand,
 } from "./projectModelCommands.js";
+import { recordBriefCommand } from "./recordBrief.js";
 import {
   briefSinceCommand,
   writeContextCommand,
@@ -160,6 +163,15 @@ export async function run(argv = process.argv.slice(2)): Promise<number> {
     }
 
     if (command === "brief") {
+      const session = await connect(options);
+      if (session?.token.startsWith("bpk_")) {
+        return await recordBriefCommand(
+          argv,
+          options,
+          session,
+          await projectIdFor(options),
+        );
+      }
       if (argv.includes("--since")) {
         return await briefSinceCommand(argv, options);
       }

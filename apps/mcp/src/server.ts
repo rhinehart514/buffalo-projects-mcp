@@ -15,6 +15,7 @@ import { content, resourceContents } from "./format.js";
 import { profileCardResourceUri, buffaloResourceUris } from "./constants.js";
 import { buffaloPrompts, readBuffaloResource } from "./resources.js";
 import { workSummaryInputSchema, templateTypeSchema } from "./schemas.js";
+import { projectRecordEnabled, registerRecordTools } from "./recordTools.js";
 import { buffaloTools } from "./tools.js";
 
 // Server-level instructions: surfaced to the connecting agent on initialize.
@@ -46,6 +47,10 @@ export function createBuffaloMcpServer(
     if ("register" in registration && (!registration.localOnly || localTools)) {
       registration.register(server);
     }
+  }
+
+  if (projectRecordEnabled()) {
+    registerRecordTools(server);
   }
 
   registerAppTool(
