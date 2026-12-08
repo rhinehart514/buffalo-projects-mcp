@@ -20,11 +20,6 @@ const appDir = join(dirname(fileURLToPath(import.meta.url)), "..");
 // the export name the server imports, and the ui:// address it's served at.
 const VIEWS = [
   {
-    name: "profile-card",
-    exportName: "profileCardHtml",
-    uri: "ui://buffalo-projects/profile-card.html",
-  },
-  {
     name: "board",
     exportName: "boardHtml",
     uri: "ui://buffalo-projects/board.html",

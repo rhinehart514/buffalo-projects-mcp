@@ -14,7 +14,7 @@ async function withClient<T>(run: (client: Client) => Promise<T>): Promise<T> {
   const [clientTransport, serverTransport] =
     InMemoryTransport.createLinkedPair();
   const server = createBuffaloMcpServer({ localTools: false });
-  const client = new Client({ name: "ask-test", version: "0.0.0" });
+  const client = new Client({ name: "proof-test", version: "0.0.0" });
   try {
     await Promise.all([
       server.connect(serverTransport),
@@ -32,29 +32,22 @@ function turnOn() {
   vi.stubEnv("BUFFALO_API_URL", "https://buffaloprojects.com");
 }
 
-describe("ask and proof tools", () => {
-  it("are listed with the record: drafting is an idempotent write, proof is read-only", async () => {
+describe("proof tool", () => {
+  it("is listed with the record as read-only", async () => {
     turnOn();
     const tools = await withClient(
       async (client) => (await client.listTools()).tools,
     );
     const names: readonly string[] = ASK_TOOL_NAMES;
     const mine = tools.filter((tool) => names.includes(tool.name));
-    expect(mine.map((t) => t.name).sort()).toEqual([...ASK_TOOL_NAMES].sort());
-    expect(
-      mine.find((t) => t.name === "buffalo.draft_ask")?.annotations,
-    ).toMatchObject({ readOnlyHint: false, idempotentHint: true });
-    expect(
-      mine.find((t) => t.name === "buffalo.proof")?.annotations,
-    ).toMatchObject({ readOnlyHint: true });
-    expect(
-      mine.find((t) => t.name === "buffalo.draft_ask")?.description,
-    ).toContain("you can never publish it");
+    expect(mine.map((t) => t.name)).toEqual([...ASK_TOOL_NAMES]);
+    expect(mine[0]?.annotations).toMatchObject({ readOnlyHint: true });
+    expect(tools.map((t) => t.name)).not.toContain("buffalo.draft_ask");
   });
 
-  it("drafts from one item with only what was said, and reads the proof preview", async () => {
+  it("reads the proof preview", async () => {
     turnOn();
-    const seen: { path: string; method: string; body: string }[] = [];
+    const seen: { path: string; method: string }[] = [];
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
@@ -62,60 +55,19 @@ describe("ask and proof tools", () => {
         seen.push({
           path: new URL(request.url).pathname,
           method: request.method,
-          body: request.method === "POST" ? await request.text() : "",
         });
-        return Response.json(
-          request.method === "POST"
-            ? {
-                askId: "ra1",
-                publication: "draft",
-                title: "Pilot",
-                publishAt: "/app/p1",
-              }
-            : { shown: false, hiddenBecause: "This project is private." },
-        );
+        return Response.json({
+          shown: false,
+          hiddenBecause: "This project is private.",
+        });
       }),
     );
-    const [drafted, proof] = await withClient(async (client) => [
-      await client.callTool({
-        name: "buffalo.draft_ask",
-        arguments: { projectId: "p1", loopId: "l1", title: "Pilot" },
-      }),
-      await client.callTool({
-        name: "buffalo.proof",
-        arguments: { projectId: "p1" },
-      }),
-    ]);
+    const proof = await withClient((client) =>
+      client.callTool({ name: "buffalo.proof", arguments: { projectId: "p1" } }),
+    );
     expect(seen).toEqual([
-      {
-        path: "/api/projects/p1/asks",
-        method: "POST",
-        body: JSON.stringify({ loopId: "l1", title: "Pilot" }),
-      },
-      { path: "/api/projects/p1/proof/preview", method: "GET", body: "" },
+      { path: "/api/projects/p1/proof/preview", method: "GET" },
     ]);
-    expect(JSON.stringify(drafted?.content)).toContain("draft");
-    expect(JSON.stringify(proof?.content)).toContain("private");
-  });
-
-  it("says why a draft was refused instead of inventing one", async () => {
-    turnOn();
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () =>
-        Response.json(
-          { error: "Asks live on a project's page under your own account" },
-          { status: 400 },
-        ),
-      ),
-    );
-    const result = await withClient((client) =>
-      client.callTool({
-        name: "buffalo.draft_ask",
-        arguments: { projectId: "p1", loopId: "l1" },
-      }),
-    );
-    expect(result.isError).toBe(true);
-    expect(JSON.stringify(result.content)).toContain("own account");
+    expect(JSON.stringify(proof.content)).toContain("private");
   });
 });

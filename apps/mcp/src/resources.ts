@@ -48,7 +48,7 @@ export const buffaloPrompts = {
   "buffalo:onboarding":
     "Check buffalo.auth_status first. If hosted tools are not verified, explain that local Project discovery still works and guide the Builder to run buffalo login for CLI or add BUFFALO_TOKEN to the buffalo-projects-mcp config for MCP writes.",
   "buffalo:first-run-inventory":
-    "Ask the builder which local roots are approved to scan, run buffalo.find_projects, show the redacted preview, and only create link-only projects they approve.",
+    "Ask the builder which local roots are approved to scan, run buffalo.find_projects, show the redacted preview, and only create the projects they approve.",
   "buffalo:first-work-record":
     "Turn one approved repo into a private Buffalo work-record preview. Scan the repo, summarize what it is, show recent work, source signals, missing evidence/proof gaps, next best proof, and a privacy receipt. Do not save or publish anything until the builder approves a specific hosted write.",
   "buffalo:resume-brief":

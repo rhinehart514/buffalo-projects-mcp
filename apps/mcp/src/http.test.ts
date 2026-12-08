@@ -214,7 +214,7 @@ describe("standalone MCP HTTP boundary", () => {
     ]) {
       expect(body).not.toContain(name);
     }
-    expect(body).toContain("buffalo.list_work");
+    expect(body).toContain("buffalo.list_projects");
   });
 
   it("does not parse an untrusted Host header as the URL base", async () => {

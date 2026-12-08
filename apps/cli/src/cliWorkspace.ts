@@ -190,13 +190,6 @@ export async function updateLocalHash(markdown: string): Promise<void> {
   });
 }
 
-export function resolveRemotePath(
-  options: CliOptions,
-  state: ProjectSyncState | null,
-): string {
-  return resolve(options.remote ?? state?.remotePath ?? defaultRemotePath());
-}
-
 function isHttpUrl(value: string | undefined): boolean {
   return Boolean(value && /^https?:\/\//i.test(value));
 }
@@ -215,6 +208,16 @@ export function loginBaseUrl(
   return hostedBaseUrl(options, config) ?? defaultHostedBaseUrl;
 }
 
-export function stateProjectId(state: ProjectSyncState | null): string {
-  return state?.projectId ?? "local-project";
+/** The saved login as a hosted session, or null when there is none. */
+export async function connect(
+  options: CliOptions,
+): Promise<{ baseUrl: string; token: string } | null> {
+  const config = await readConfig();
+  const token = await readAuthToken(config);
+  return token ? { baseUrl: loginBaseUrl(options, config), token } : null;
+}
+
+/** The record project this folder works on: --project, else .buffalo/state.json. */
+export async function projectIdFor(options: CliOptions): Promise<string | null> {
+  return options.project ?? (await readState())?.projectId ?? null;
 }

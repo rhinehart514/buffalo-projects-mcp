@@ -13,7 +13,6 @@ export interface CliOptions {
   from?: string;
   accept?: string;
   project?: string;
-  push: boolean;
   dryRun: boolean;
   yes: boolean;
   save: boolean;
@@ -85,7 +84,6 @@ export function parseOptions(argv: string[]): CliOptions {
     from: optionValue(argv, "--from"),
     accept: optionValue(argv, "--accept"),
     project: optionValue(argv, "--project"),
-    push: argv.includes("--push"),
     dryRun: argv.includes("--dry-run"),
     yes: argv.includes("--yes"),
     save: argv.includes("--save"),
@@ -110,7 +108,6 @@ export function positional(argv: string[]): string[] {
     "--force",
     "--dry-run",
     "--yes",
-    "--push",
     "--save",
     "--markdown",
     "--global",

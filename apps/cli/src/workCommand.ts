@@ -1,25 +1,19 @@
 import { repoFromRemote } from "@buffalo/scanner";
 import type { JsonParser } from "@buffalo/schema";
-import {
-  handoffsResponseSchema,
-  handoffErrorSchema,
-  type HandoffReport,
-} from "@buffalo/schema";
-// `buffalo work`: take work queued on your Buffalo Projects grid and do it
+// `buffalo work`: take work handed to you on the project record and do it
 // with the agent already on this machine.
 //
-//   buffalo work                 run each queued handoff once, then exit
+//   buffalo work                 run each handed item once, then exit
 //   buffalo work --watch         keep checking (every 30s, up to --for minutes)
 //   buffalo work --dry-run       show what would run where, change nothing
 //   buffalo work --agent "codex exec {prompt}"   use another agent CLI
 //
-// For each handoff it finds the repository's checkout on this machine (by
-// its GitHub remote), claims it so no other agent takes it too, runs the
-// agent in that folder with the brief, and reports the outcome back. The
-// agent runs here, on your plan; Buffalo Projects only stores the result.
+// For each item it finds the repository's checkout on this machine (by its
+// GitHub remote) and runs the agent in that folder. The agent runs here, on
+// your plan; Buffalo Projects only stores the result.
 //
-// With an agent's own key (`bpk_…`) it works from the project record: what
-// was handed to this agent, including its share of skill runs. The agent gets
+// It works from the project record: what was handed to this key (with an
+// agent's own key, `bpk_…`, that agent), including its share of skill runs. The agent gets
 // the project's brief (what it is, what it may touch) with the work, and every
 // write says which brief version it was made under. Each result comes back as
 // a check named after the skill (or a note), and the item closes with it as
@@ -28,7 +22,7 @@ import {
 
 import { execFile, spawn } from "node:child_process";
 import { mkdtemp, readdir, stat } from "node:fs/promises";
-import { homedir, hostname, tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 
@@ -67,8 +61,6 @@ const DEFAULT_ROOTS = [
   "repos",
   "work",
 ];
-const SELF_REPORT_NOTE =
-  "\n\n---\nYou're running under `buffalo work` in the repository's checkout. Don't call the report URL; when you finish, end with a short summary of what you found and changed, and the draft PR URL if you opened one. `buffalo work` reports it.";
 
 /** Every git checkout up to two levels under the given roots, keyed by owner/repo. Worktrees and copies keep the first found. */
 export async function findCheckouts(
@@ -133,10 +125,6 @@ export function agentCommand(
     args: [],
     shell: true,
   };
-}
-
-export function prUrlIn(output: string): string | undefined {
-  return /https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+/.exec(output)?.[0];
 }
 
 async function api<T>(
@@ -617,143 +605,20 @@ export async function workCommand(
       ...DEFAULT_ROOTS.map((root) => join(homedir(), root)),
     ]
   ).filter(Boolean);
-  const me = `cli:${hostname().split(".")[0]}`;
   const deadline = Date.now() + forMinutes * 60_000;
-  const seen = new Set<string>();
-  const results: { id: string; title: string; outcome: string }[] = [];
 
   if (!options.json)
     console.log(`Looking for your repositories under ${roots.length} folders…`);
   const checkouts = await findCheckouts(roots);
   if (!options.json) console.log(`Found ${checkouts.size} checkouts.`);
 
-  if (token.startsWith("bpk_")) {
-    return workFromRecord({
-      session,
-      options,
-      watch,
-      deadline,
-      timeoutMinutes,
-      template,
-      checkouts,
-    });
-  }
-
-  for (;;) {
-    const listed = await api(
-      handoffsResponseSchema,
-      session,
-      "GET",
-      "/api/project-import/handoffs?status=queued",
-    );
-    if (listed.status === 401) {
-      throw new CliActionError({
-        error: "Buffalo Projects didn't accept your sign-in.",
-        next: "Run `buffalo login` again.",
-        baseUrl,
-        status: 401,
-      });
-    }
-    if (listed.status >= 400 || !listed.data) {
-      throw new CliActionError({
-        error: listed.data?.error ?? `The grid answered ${listed.status}.`,
-        baseUrl,
-        status: listed.status,
-      });
-    }
-    const queue = listed.data.handoffs.filter(
-      (handoff) => !seen.has(handoff.id),
-    );
-
-    for (const handoff of queue) {
-      seen.add(handoff.id);
-      const dir = checkouts.get(handoff.repo.toLowerCase());
-      if (!dir) {
-        results.push({
-          id: handoff.id,
-          title: handoff.title,
-          outcome: `skipped: no checkout of ${handoff.repo} found`,
-        });
-        if (!options.json)
-          console.log(
-            `· ${handoff.title}: no checkout of ${handoff.repo} on this machine (use --roots).`,
-          );
-        continue;
-      }
-      if (options.dryRun) {
-        results.push({
-          id: handoff.id,
-          title: handoff.title,
-          outcome: `would run in ${dir}`,
-        });
-        if (!options.json)
-          console.log(`· ${handoff.title}: would run in ${dir}`);
-        continue;
-      }
-      const claim = await api(
-        handoffErrorSchema,
-        session,
-        "POST",
-        `/api/project-import/handoffs/${handoff.id}/claim`,
-        JSON.stringify({ agent: me }),
-      );
-      if (claim.status >= 400) {
-        results.push({
-          id: handoff.id,
-          title: handoff.title,
-          outcome: `skipped: ${claim.data?.error ?? "someone else took it"}`,
-        });
-        continue;
-      }
-      if (!options.json) console.log(`\n→ ${handoff.title}\n  in ${dir}\n`);
-      const prompt = handoff.brief + SELF_REPORT_NOTE;
-      const outcome = await runAgent(
-        agentCommand(template, prompt),
-        dir,
-        prompt,
-        timeoutMinutes * 60_000,
-      );
-      const summary =
-        outcome.output.trim().slice(-3_500) ||
-        "The agent finished without output.";
-      const url = prUrlIn(outcome.output);
-      const result: HandoffReport = {
-        status: outcome.code === 0 ? "done" : "failed",
-        summary,
-      };
-      if (url) {
-        result.url = url;
-      }
-      const report = await api(
-        handoffErrorSchema,
-        session,
-        "POST",
-        `/api/project-import/handoffs/${handoff.id}/result`,
-        JSON.stringify(result),
-      );
-      const label =
-        outcome.code === 0 ? "done" : `failed (exit ${outcome.code})`;
-      results.push({
-        id: handoff.id,
-        title: handoff.title,
-        outcome: report.status < 400 ? label : `${label}, report not saved`,
-      });
-      if (!options.json)
-        console.log(
-          `\n${outcome.code === 0 ? "✓" : "✗"} ${handoff.title}: ${label}${url ? ` ${url}` : ""}`,
-        );
-    }
-
-    if (!watch || Date.now() >= deadline) break;
-    await new Promise((wait) => setTimeout(wait, 30_000));
-  }
-
-  if (options.json) {
-    printJson({ ok: true, results });
-  } else if (results.length === 0) {
-    console.log(
-      "Nothing queued. Queue work from your grid with “Fix with your agent”.",
-    );
-  }
-  return results.some((result) => result.outcome.startsWith("failed")) ? 1 : 0;
+  return workFromRecord({
+    session,
+    options,
+    watch,
+    deadline,
+    timeoutMinutes,
+    template,
+    checkouts,
+  });
 }

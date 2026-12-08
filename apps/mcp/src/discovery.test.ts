@@ -66,16 +66,12 @@ const inventory = {
   skipped: [],
   preview: {
     count: 1,
-    privacy: "link",
+    visibility: "private",
     willSend: [
       {
-        title: "Example project",
-        description:
-          "Built a small evidence workflow that turns local project signals into a shareable record.",
-        primarySkills: ["TypeScript", "Testing"],
-        githubRepoUrl: "https://github.com/example/example",
-        evidenceUrls: ["https://example.com"],
-        sourceKey: "root:example",
+        clientId: "scan:root:example",
+        name: "Example project",
+        line: "Built a small evidence workflow that turns local project signals into a shareable record.",
       },
     ],
     willNotSend: [

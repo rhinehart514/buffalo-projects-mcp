@@ -7,11 +7,9 @@ export const buffaloMcpPackage = {
   status: "stdio-server",
 } as const;
 
-export const profileCardResourceUri = "ui://buffalo-projects/profile-card.html";
-
 export const accountCapabilityBoundary = {
   currentState:
-    "Buffalo MCP can read and update owner-controlled Projects and WorkEntries only through the connected Builder account and its existing authority.",
+    "Buffalo MCP can read and update owner-controlled Projects only through the connected Builder account and its existing authority.",
   whatExists:
     "The MCP can inspect approved local roots, prepare Project and evidence views, and perform explicit owner-authorized writes through the hosted account boundary.",
   futureUse:

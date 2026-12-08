@@ -1,8 +1,10 @@
-import { projectScanSignals } from "@buffalo/project-client";
-import { createProjectRequest } from "@buffalo/project-client";
 import {
   candidateToProjectInput,
+  createdProjectId,
+  createHttpProjectReadRepository,
+  createProjectRequest,
   createScanIgnoreClient,
+  projectScanSignals,
 } from "@buffalo/project-client";
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -11,9 +13,7 @@ import * as clack from "@clack/prompts";
 import { isString } from "@buffalo/schema";
 import { scanProjects, type ScanCandidate } from "@buffalo/scanner";
 import type { CliOptions } from "./cliOptions.js";
-import { createHttpProjectReadRepository } from "@buffalo/project-client";
 import {
-  displayUrl,
   hostedActionError,
   notConnectedError,
   ok,
@@ -27,25 +27,15 @@ import {
   readConfig,
   readOptional,
 } from "./cliWorkspace.js";
-import { boundedFetch } from "@buffalo/project-client";
 
 interface LocalIgnoreFile {
   never?: unknown;
 }
 
-interface CreatedProjectResponse {
-  project?: { id?: unknown };
-}
-
-interface ProjectEnrichment {
-  description?: string;
-  primarySkills?: string[];
-}
-
 // Detect the distinct projects in a codebase and add the ones you choose.
 // Reflects what you built — it does NOT judge quality. Candidates are ranked
 // by recency/activity only; you curate (use / skip / never). Chosen ones are
-// created link-only (publishing stays explicit).
+// created private (publishing stays explicit).
 
 export function scanIsPreviewOnly(
   options: Pick<CliOptions, "dryRun" | "json" | "yes">,
@@ -98,11 +88,11 @@ async function writeRemoteIgnore(
 async function createHostedProject(
   baseUrl: string,
   token: string,
-  body: ReturnType<typeof candidateToProjectInput>,
-): Promise<{ id: string }> {
+  candidate: ScanCandidate,
+): Promise<string> {
   const res = await createProjectRequest(
     { baseUrl, token },
-    JSON.stringify(body),
+    candidateToProjectInput(candidate),
   );
   if (!res.ok) {
     const detail = await res.text().catch(() => "");
@@ -113,11 +103,7 @@ async function createHostedProject(
       detail || undefined,
     );
   }
-  const data: CreatedProjectResponse = await res.json();
-  if (!isString(data.project?.id)) {
-    throw new Error("Hosted project response did not include an id.");
-  }
-  return { id: data.project.id };
+  return createdProjectId(res);
 }
 
 function candidateHint(candidate: ScanCandidate): string {
@@ -132,61 +118,6 @@ function candidateHint(candidate: ScanCandidate): string {
     bits.push("already on your page");
   }
   return bits.join(" · ");
-}
-
-async function enrichProjects(
-  baseUrl: string,
-  token: string,
-  created: { title: string; projectId: string }[],
-): Promise<void> {
-  for (const project of created) {
-    clack.note(project.title, "Add detail");
-
-    const description = await clack.text({
-      message: "One-line summary (enter to skip)",
-    });
-    if (clack.isCancel(description)) {
-      return;
-    }
-    const skills = await clack.text({
-      message: "Key skills, comma-separated (enter to skip)",
-    });
-    if (clack.isCancel(skills)) {
-      return;
-    }
-
-    const body: ProjectEnrichment = {};
-    if (isString(description) && description.trim()) {
-      body["description"] = description.trim();
-    }
-    if (isString(skills) && skills.trim()) {
-      body["primarySkills"] = skills
-        .split(",")
-        .map((s) => s.trim())
-        .filter(Boolean)
-        .slice(0, 8);
-    }
-    if (Object.keys(body).length === 0) {
-      continue;
-    }
-
-    const res = await boundedFetch(
-      `${baseUrl}/api/builder/projects/${project.projectId}`,
-      {
-        method: "PATCH",
-        headers: {
-          "content-type": "application/json",
-          authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify(body),
-      },
-    );
-    if (res.ok) {
-      clack.log.success(`Updated ${project.title}`);
-    } else {
-      clack.log.error(`Couldn't update ${project.title}`);
-    }
-  }
 }
 
 type BuffaloWorkRecord = {
@@ -662,17 +593,11 @@ export async function scanCommand(options: CliOptions): Promise<number> {
     }
   }
 
-  const created: { title: string; projectId: string; url: string }[] = [];
+  const created: { title: string; projectId: string }[] = [];
   for (const candidate of toCreate) {
-    const project = await createHostedProject(
-      host,
-      token,
-      candidateToProjectInput(candidate),
-    );
     created.push({
       title: candidate.title,
-      projectId: project.id,
-      url: `${displayUrl(host)}/app/${project.id}`,
+      projectId: await createHostedProject(host, token, candidate),
     });
   }
 
@@ -697,19 +622,12 @@ export async function scanCommand(options: CliOptions): Promise<number> {
     console.log("\nNothing added.");
   } else {
     ok(
-      `added ${created.length} project(s) (link-only)`,
-      created.map((c) => `${c.title} → ${c.url}`),
+      `added ${created.length} private project(s)`,
+      created.map((c) => `${c.title} (${c.projectId})`),
     );
   }
 
-  if (interactive && created.length > 0) {
-    const go = await clack.confirm({
-      message: "Go into further detail on these now?",
-      initialValue: false,
-    });
-    if (!clack.isCancel(go) && go) {
-      await enrichProjects(host, token, created);
-    }
+  if (interactive) {
     clack.outro("Done.");
   }
 

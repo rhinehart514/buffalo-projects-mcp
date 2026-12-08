@@ -1,7 +1,12 @@
 import {
-  ownerWorkEntriesResponseSchema,
-  type JsonParser,
-  type OwnerWorkEntry as WorkEntryLite,
+  createAuthenticatedFetch,
+  createHttpProjectReadRepository,
+} from "@buffalo/project-client";
+import {
+  RECORD_LIMITS,
+  isString,
+  recordEventSchema,
+  type EventInput,
 } from "@buffalo/schema";
 import { readCliSession, updateCliSession } from "./cliSession.js";
 import { execFile } from "node:child_process";
@@ -9,59 +14,79 @@ import { homedir } from "node:os";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
-import { isString } from "@buffalo/schema";
 import type { CliOptions } from "./cliOptions.js";
 import {
+  CliActionError,
   notConnectedError,
   ok,
   printJson,
   printUsageError,
 } from "./cliOutput.js";
-import {
-  cwdPath,
-  loginBaseUrl,
-  readAuthToken,
-  readConfig,
-  readState,
-} from "./cliWorkspace.js";
-import {
-  boundedFetch,
-  createHttpProjectReadRepository,
-} from "@buffalo/project-client";
+import { connect, cwdPath, projectIdFor, readState } from "./cliWorkspace.js";
 
 const execFileAsync = promisify(execFile);
+
+interface Session {
+  baseUrl: string;
+  token: string;
+}
 
 function isErrnoException(value: unknown): value is NodeJS.ErrnoException {
   return value instanceof Error && "code" in value;
 }
 
-/** Authenticated GET against the hosted API; null on any failure. */
-async function getJson<T>(
-  schema: JsonParser<T>,
-  baseUrl: string,
-  path: string,
-  token: string,
-): Promise<T | null> {
+const eventsPath = (projectId: string) =>
+  `/api/projects/${encodeURIComponent(projectId)}/events`;
+
+/** POST /api/projects/:id/events. Idempotent by each event's clientId. */
+export function recordEvents(
+  session: Session,
+  projectId: string,
+  events: EventInput[],
+): Promise<Response> {
+  return createAuthenticatedFetch(session)(eventsPath(projectId), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ events }),
+  });
+}
+
+const timelineSchema = recordEventSchema.pick({}).strip().extend({
+  events: recordEventSchema
+    .pick({ id: true, kind: true, title: true, body: true, at: true })
+    .strip()
+    .array(),
+});
+type TimelineEvent = ReturnType<typeof timelineSchema.parse>["events"][number];
+
+/** The project's timeline, newest first; null on any failure. */
+async function readEvents(
+  session: Session,
+  projectId: string,
+  limit: number,
+): Promise<TimelineEvent[] | null> {
   try {
-    const res = await boundedFetch(`${baseUrl.replace(/\/+$/g, "")}${path}`, {
-      headers: { authorization: `Bearer ${token}` },
-    });
-    if (!res.ok) {
-      return null;
-    }
-    return schema.parse(await res.json());
+    const response = await createAuthenticatedFetch(session)(
+      `${eventsPath(projectId)}?limit=${Math.min(200, Math.max(1, limit))}`,
+    );
+    return response.ok
+      ? timelineSchema.parse(await response.json()).events
+      : null;
   } catch {
     return null;
   }
 }
 
+function noProjectError(): CliActionError {
+  return new CliActionError({
+    error: "Which project? This folder isn't connected to one.",
+    next: "Pass --project <id> (the id in the project's address on Buffalo Projects).",
+  });
+}
+
 /** Relative-time label kept short for terminal + context lines. */
-function entryWhen(entry: WorkEntryLite): string {
-  const raw = entry.occurredAt ?? entry.createdAt;
-  if (!raw) {
-    return "";
-  }
-  const date = new Date(raw);
+function eventWhen(event: TimelineEvent): string {
+  const date = new Date(event.at);
   if (Number.isNaN(date.getTime())) {
     return "";
   }
@@ -80,12 +105,10 @@ function entryWhen(entry: WorkEntryLite): string {
 
 // Print the builder's record as a compact memory block. Designed to be the
 // SessionStart hook output (injected into the agent's context), so it MUST
-// fail quiet and always exit 0 — a memory read may never block a session.
+// fail quiet and always exit 0: a memory read may never block a session.
 export async function contextCommand(options: CliOptions): Promise<number> {
-  const config = await readConfig();
-  const token = await readAuthToken(config);
-  const baseUrl = loginBaseUrl(options, config);
-  if (!token) {
+  const session = await connect(options);
+  if (!session) {
     if (options.json) {
       printJson({ ok: false, error: "not_connected" });
     }
@@ -93,62 +116,49 @@ export async function contextCommand(options: CliOptions): Promise<number> {
   }
 
   const limit = options.limit && options.limit > 0 ? options.limit : 15;
-  const [entriesData, projectsData] = await Promise.all([
-    getJson(
-      ownerWorkEntriesResponseSchema,
-      baseUrl,
-      `/api/builder/work-entries?limit=${limit}`,
-      token,
-    ),
-    createHttpProjectReadRepository({ baseUrl, token })
+  const projectId = await projectIdFor(options);
+  const [projects, events] = await Promise.all([
+    createHttpProjectReadRepository(session)
       .list()
-      .then((projects) => ({ projects }))
-      .catch(() => null),
+      .catch(() => []),
+    projectId ? readEvents(session, projectId, limit) : null,
   ]);
-  const entries = entriesData?.entries ?? [];
-  const projects = projectsData?.projects ?? [];
+  const recent = events ?? [];
 
   if (options.json) {
-    printJson({ ok: true, projects, recentWork: entries });
+    printJson({ ok: true, projects, projectId, recent });
     return 0;
   }
 
   const lines: string[] = [
-    "# Buffalo Projects — this builder's work record (memory)",
-    "Shipped-work history for context. Build on it; don't redo what's already done.",
-    'Log new work with `buffalo log "<what>"` or the buffalo MCP; recall past work with `buffalo recall "<topic>"`.',
+    "# Buffalo Projects: this builder's record (memory)",
+    "What already happened, for context. Build on it; don't redo what's already done.",
+    'Note something with `buffalo log "<what>"`; search the project with `buffalo recall "<topic>"`.',
   ];
   if (projects.length) {
-    lines.push("", "## Active projects");
+    lines.push("", "## Projects");
     for (const project of projects.slice(0, 8)) {
-      const bits = [
-        project.projectUrlStatus === "live" ? "live" : null,
-      ].filter(Boolean);
       lines.push(
-        `- ${project.title ?? "Untitled"}${bits.length ? ` (${bits.join(", ")})` : ""}`,
+        `- ${project.name}${project.id === projectId ? " (this folder)" : ""}${project.line ? `: ${project.line}` : ""}`,
       );
     }
   }
-  if (entries.length) {
-    lines.push("", "## Recently shipped");
-    for (const entry of entries.slice(0, limit)) {
-      const when = entryWhen(entry);
-      lines.push(
-        `- ${entry.title ?? "Update"}${when ? ` — ${when}` : ""}${
-          entry.source ? ` [${entry.source}]` : ""
-        }`,
-      );
+  if (recent.length) {
+    lines.push("", "## Recently on this project");
+    for (const event of recent.slice(0, limit)) {
+      const when = eventWhen(event);
+      lines.push(`- ${event.title}${when ? ` (${when})` : ""} [${event.kind}]`);
     }
   }
-  if (!projects.length && !entries.length) {
-    lines.push("", "(No work logged yet — this is a fresh record.)");
+  if (!projects.length && !recent.length) {
+    lines.push("", "(Nothing recorded yet: this is a fresh record.)");
   }
   console.log(lines.join("\n"));
   return 0;
 }
 
-// "Have I done this before?" — search your own work log for relevant past
-// entries. A term-overlap rank over the recent record; no server search needed.
+// "Have I done this before?": search this project's timeline. A term-overlap
+// rank over its recent events; no server search needed.
 export async function recallCommand(
   query: string,
   options: CliOptions,
@@ -158,31 +168,26 @@ export async function recallCommand(
     printUsageError(options, 'Missing query. Try: buffalo recall "auth flow".');
     return 1;
   }
-  const config = await readConfig();
-  const token = await readAuthToken(config);
-  const baseUrl = loginBaseUrl(options, config);
-  if (!token) {
-    throw notConnectedError(baseUrl);
+  const session = await connect(options);
+  if (!session) {
+    throw notConnectedError();
+  }
+  const projectId = await projectIdFor(options);
+  if (!projectId) {
+    throw noProjectError();
   }
 
-  const data = await getJson(
-    ownerWorkEntriesResponseSchema,
-    baseUrl,
-    "/api/builder/work-entries?limit=200",
-    token,
-  );
-  const all = data?.entries ?? [];
+  const all = (await readEvents(session, projectId, 200)) ?? [];
   const terms = trimmed.toLowerCase().split(/\s+/).filter(Boolean);
   const max = options.limit && options.limit > 0 ? options.limit : 8;
   const matches = all
-    .map((entry) => {
-      const hay =
-        `${entry.title ?? ""} ${entry.annotation ?? ""}`.toLowerCase();
+    .map((event) => {
+      const hay = `${event.title} ${event.body ?? ""}`.toLowerCase();
       const score = terms.reduce(
         (sum, t) => (hay.includes(t) ? sum + 1 : sum),
         0,
       );
-      return { entry, score };
+      return { event, score };
     })
     .filter((m) => m.score > 0)
     .sort((a, b) => b.score - a.score)
@@ -192,20 +197,20 @@ export async function recallCommand(
     printJson({
       ok: true,
       query: trimmed,
-      matches: matches.map((m) => m.entry),
+      matches: matches.map((m) => m.event),
     });
     return 0;
   }
   if (!matches.length) {
-    console.log(`No past work matches "${trimmed}".`);
+    console.log(`Nothing on this project matches "${trimmed}".`);
     return 0;
   }
-  console.log(`\n  Past work matching "${trimmed}":`);
-  for (const { entry } of matches) {
-    const when = entryWhen(entry);
-    console.log(`  • ${entry.title ?? "Update"}${when ? ` — ${when}` : ""}`);
-    if (entry.annotation) {
-      console.log(`    ${entry.annotation.slice(0, 120)}`);
+  console.log(`\n  On this project, matching "${trimmed}":`);
+  for (const { event } of matches) {
+    const when = eventWhen(event);
+    console.log(`  • ${event.title}${when ? ` (${when})` : ""}`);
+    if (event.body) {
+      console.log(`    ${event.body.slice(0, 120)}`);
     }
   }
   return 0;
@@ -267,12 +272,14 @@ async function currentGitBranch(): Promise<string | undefined> {
 
 export async function logSessionCommand(options: CliOptions): Promise<number> {
   const quiet = options.quiet || !process.stdout.isTTY;
-  const config = await readConfig();
-  const token = await readAuthToken(config);
-  const baseUrl = loginBaseUrl(options, config);
-  if (!token) {
+  const session = await connect(options);
+  const projectId = await projectIdFor(options);
+  if (!session || !projectId) {
     if (options.json) {
-      printJson({ ok: false, error: "not_connected" });
+      printJson({
+        ok: false,
+        error: session ? "no_project" : "not_connected",
+      });
     }
     return 0;
   }
@@ -311,32 +318,20 @@ export async function logSessionCommand(options: CliOptions): Promise<number> {
   let lastSuccessfulSha: string | undefined;
   for (const commit of ordered) {
     try {
-      const res = await boundedFetch(
-        `${baseUrl.replace(/\/+$/g, "")}/api/builder/work-entries`,
+      const res = await recordEvents(session, projectId, [
         {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify({
-            title: commit.subject,
-            source: "agent",
-            // Private unless the builder opted in with
-            // `buffalo config set commitVisibility public`.
-            visibility: config.commitVisibility ?? "private",
-            operationId: `commit:${commit.sha}`,
-            projectId: options.project,
-          }),
+          clientId: `commit:${commit.sha}`,
+          kind: "commit",
+          title: commit.subject.slice(0, RECORD_LIMITS.title),
         },
-      );
+      ]);
       if (!res.ok) {
         break;
       }
       logged += 1;
       lastSuccessfulSha = commit.sha;
     } catch {
-      // Stop at the first gap. operationId makes the successful prefix safe to
+      // Stop at the first gap. The clientId makes the successful prefix safe to
       // retry if marker persistence also fails.
       break;
     }
@@ -351,7 +346,7 @@ export async function logSessionCommand(options: CliOptions): Promise<number> {
       }));
     } catch {
       // A missing marker just means the next run re-checks from HEAD — safe,
-      // because the API dedupes by operationId.
+      // because the record dedupes by clientId.
     }
   }
 
@@ -364,31 +359,12 @@ export async function logSessionCommand(options: CliOptions): Promise<number> {
 }
 
 // Wire the self-loop into Claude Code: SessionStart injects your record as
-// memory, Stop logs the session's commits. Merges into existing settings
-// without clobbering other hooks. `--git` also installs a post-commit hook.
+// memory (and, in a folder with a project, writes its brief), Stop records the
+// session's commits. Merges into existing settings without clobbering other
+// hooks. `--git` also installs a post-commit hook.
 const HOOK_SESSION_START = "buffalo context";
 const HOOK_STOP = "buffalo log-session --quiet";
-// Project-model coordination: installed when this folder has a Project.
-const HOOK_BRIEF = "buffalo brief";
-const HOOK_FOCUS = "buffalo focus";
-// Pull points: silent unless something changed, or a quiet file refresh.
-const HOOK_SINCE = "buffalo brief --since auto --model-only";
-const HOOK_CONTEXT_WRITE = "buffalo context --write --quiet";
-const BUFFALO_HOOK_COMMANDS = new Set([
-  HOOK_SESSION_START,
-  HOOK_STOP,
-  HOOK_BRIEF,
-  HOOK_FOCUS,
-  HOOK_SINCE,
-  HOOK_CONTEXT_WRITE,
-]);
-const BUFFALO_HOOK_EVENTS = [
-  "SessionStart",
-  "Stop",
-  "UserPromptSubmit",
-  "PreCompact",
-  "PostCompact",
-];
+const HOOK_BRIEF = "buffalo brief --quiet";
 
 function claudeSettingsPath(global: boolean): string {
   return global
@@ -469,14 +445,9 @@ async function installHooks(options: CliOptions): Promise<number> {
   };
   ensure("SessionStart", HOOK_SESSION_START);
   ensure("Stop", HOOK_STOP);
-  const state = await readState();
-  const projectLinked = Boolean(options.project ?? state?.projectId);
+  const projectLinked = Boolean(options.project ?? (await readState())?.projectId);
   if (projectLinked) {
     ensure("SessionStart", HOOK_BRIEF, 10);
-    ensure("UserPromptSubmit", HOOK_FOCUS, 5);
-    ensure("UserPromptSubmit", HOOK_SINCE, 5);
-    ensure("PreCompact", HOOK_CONTEXT_WRITE, 10);
-    ensure("PostCompact", HOOK_BRIEF, 10);
   }
 
   await mkdir(dirname(path), { recursive: true });
@@ -489,7 +460,7 @@ async function installHooks(options: CliOptions): Promise<number> {
       ok: true,
       settings: path,
       gitHook: gitInstalled,
-      projectModel: projectLinked,
+      brief: projectLinked,
     });
     return 0;
   }
@@ -498,16 +469,12 @@ async function installHooks(options: CliOptions): Promise<number> {
     "SessionStart → your record is injected as memory",
     ...(projectLinked
       ? [
-          "SessionStart → the Project brief (goals, moves, who else is working)",
-          "UserPromptSubmit → this session reports its focus; overlaps and returned tasks surface",
-          "UserPromptSubmit → goal, part and move changes appear only when something changed",
-          "PreCompact → .buffalo/context.md is refreshed (add `@.buffalo/context.md` to CLAUDE.md)",
-          "PostCompact → the live brief is reloaded after the context is trimmed",
+          "SessionStart → the project's brief is written to .buffalo/context.md (add `@.buffalo/context.md` to CLAUDE.md)",
         ]
       : [
-          "Project brief + focus hooks skipped — no Project in .buffalo/state.json (run `buffalo push`, then reinstall)",
+          "Brief hook skipped: no project in .buffalo/state.json (reinstall with --project <id>)",
         ]),
-    "Stop → this session's commits log themselves",
+    "Stop → this session's commits join the project's timeline",
     ...(gitInstalled ? ["git post-commit → commits log on every commit"] : []),
     "Restart your Claude Code session to activate.",
   ]);
@@ -521,15 +488,14 @@ async function uninstallHooks(options: CliOptions): Promise<number> {
     const settings = JSON.parse(await readFile(path, "utf8")) as HookSettings;
     const hooks = settings.hooks;
     if (hooks) {
-      for (const event of BUFFALO_HOOK_EVENTS) {
+      for (const event of Object.keys(hooks)) {
         const groups = hooks[event];
         if (Array.isArray(groups)) {
           hooks[event] = groups.filter(
             (group) =>
-              !group.hooks?.some(
-                (hook) =>
-                  hook.command !== undefined &&
-                  BUFFALO_HOOK_COMMANDS.has(hook.command),
+              // Every `buffalo …` hook, including ones older versions installed.
+              !group.hooks?.some((hook) =>
+                hook.command?.startsWith("buffalo "),
               ),
           );
           if (hooks[event]!.length === 0) {

@@ -4,7 +4,6 @@ import {
   candidateToProjectInput,
   createAuthenticatedFetch,
   createHttpProjectReadRepository,
-  retryProjectModelChange,
 } from "./index";
 
 describe("HTTP project read repository", () => {
@@ -24,6 +23,53 @@ describe("HTTP project read repository", () => {
       name: "TimeoutError",
     });
   });
+
+  it("reads the record's projects and one project, encoding the id", async () => {
+    const summary = {
+      id: "p1",
+      name: "Kiln",
+      line: "Pottery kilns that text you",
+      status: "active",
+      visibility: "private",
+      updatedAt: "2026-12-01T00:00:00.000Z",
+    };
+    const project = { ...summary, revision: 3 };
+    const calls: string[] = [];
+    const repository = createHttpProjectReadRepository({
+      baseUrl: "https://buffalo.test/",
+      token: "bpk_test",
+      fetchImpl: async (input) => {
+        calls.push(String(input));
+        if (String(input).endsWith("/missing")) {
+          return new Response(null, { status: 404 });
+        }
+        return Response.json(
+          String(input).endsWith("/api/projects")
+            ? { projects: [{ project, state: {} }], people: {} }
+            : { project, state: {}, recent: [] },
+        );
+      },
+    });
+    await expect(repository.list()).resolves.toEqual([summary]);
+    await expect(repository.get("/p 1/")).resolves.toEqual(summary);
+    await expect(repository.get("missing")).resolves.toBeNull();
+    expect(calls).toEqual([
+      "https://buffalo.test/api/projects",
+      "https://buffalo.test/api/projects/p%201",
+      "https://buffalo.test/api/projects/missing",
+    ]);
+  });
+
+  it("names the hosted failure", async () => {
+    const repository = createHttpProjectReadRepository({
+      baseUrl: "https://buffalo.test",
+      fetchImpl: async () => new Response(null, { status: 503 }),
+    });
+    await expect(repository.list()).rejects.toMatchObject({
+      kind: "server",
+      status: 503,
+    });
+  });
 });
 
 describe("authenticated transport", () => {
@@ -34,7 +80,7 @@ describe("authenticated transport", () => {
       token: "bp_test",
       fetchImpl: async (input, init) => {
         calls += 1;
-        expect(String(input)).toBe("https://buffalo.test/api/builder/projects");
+        expect(String(input)).toBe("https://buffalo.test/api/projects");
         expect(new Headers(init?.headers).get("authorization")).toBe(
           "Bearer bp_test",
         );
@@ -44,7 +90,7 @@ describe("authenticated transport", () => {
     });
     expect(() => request("https://outside.test/path")).toThrow("escaped");
     expect(calls).toBe(0);
-    await request("/api/builder/projects");
+    await request("/api/projects");
     expect(calls).toBe(1);
   });
 
@@ -77,70 +123,16 @@ describe("authenticated transport", () => {
   });
 });
 
-describe("Project model revision retries", () => {
-  it("rebuilds the change from the latest model after a conflict", async () => {
-    let revision = 1;
-    let title = "Old title";
-    const stored: Array<{ revision: number; title: string }> = [];
-    const outcome = await retryProjectModelChange(
-      async () => ({ revision, title }),
-      async (current) => {
-        if (current.revision === 1) {
-          revision = 2;
-          title = "Concurrent edit";
-          return { status: 409 };
-        }
-        stored.push({
-          revision: current.revision,
-          title: `${current.title}: updated`,
-        });
-        return { status: 200 };
-      },
-      (result) => result.status === 409,
-    );
-    expect(outcome).toEqual({ result: { status: 200 }, attempts: 2 });
-    expect(stored).toEqual([
-      { revision: 2, title: "Concurrent edit: updated" },
-    ]);
-  });
-
-  it.each([200, 403, 409])(
-    "stops after the permitted attempts for status %s",
-    async (status) => {
-      let attempts = 0;
-      const outcome = await retryProjectModelChange(
-        async () => ({ revision: ++attempts }),
-        async () => ({ status }),
-        (result) => result.status === 409,
-      );
-      expect(attempts).toBe(status === 409 ? 2 : 1);
-      expect(outcome).toEqual({ result: { status }, attempts });
-    },
-  );
-});
-
 describe("scan creation contract", () => {
-  it("creates link-only Projects from source evidence within the hosted input limits", () => {
+  it("creates a project from a candidate's name and line, keyed for a safe retry", () => {
     const input = candidateToProjectInput({
-      title: "t".repeat(501),
-      summary: "s".repeat(2001),
-      skills: Array.from({ length: 9 }, (_, i) => `skill-${i}`),
-      evidenceUrls: [
-        "javascript:alert(1)",
-        "file:///private/notes",
-        ...Array.from({ length: 11 }, (_, i) => `https://example.com/${i}`),
-      ],
-      githubRepoUrl: "https://github.com/example/repo",
-      key: "local-only-source-key",
+      title: ` ${"t".repeat(300)} `,
+      summary: "s".repeat(400),
+      key: "repo:github.com/example/repo",
     });
-    expect(input.privacy).toBe("link");
-    expect(input.title).toHaveLength(500);
-    expect(input.description).toHaveLength(2000);
-    expect(input.primarySkills).toHaveLength(8);
-    expect(input.evidenceBindings.customUrls).toEqual(
-      Array.from({ length: 10 }, (_, i) => `https://example.com/${i}`),
-    );
-    expect(input).toHaveProperty("githubRepoUrl", "https://github.com/example/repo");
-    expect(input).not.toHaveProperty("key");
+    expect(input.clientId).toBe("scan:repo:github.com/example/repo");
+    expect(input.name.length).toBeLessThanOrEqual(120);
+    expect(input.name.startsWith("t")).toBe(true);
+    expect(input.line?.length).toBeLessThan(400);
   });
 });

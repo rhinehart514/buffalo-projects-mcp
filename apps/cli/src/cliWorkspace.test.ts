@@ -3,8 +3,7 @@ import {
   defaultHostedBaseUrl,
   hash,
   loginBaseUrl,
-  resolveRemotePath,
-  stateProjectId,
+  projectIdFor,
 } from "./cliWorkspace";
 
 describe("CLI workspace state helpers", () => {
@@ -13,11 +12,10 @@ describe("CLI workspace state helpers", () => {
     expect(hash("Buffalo Projects")).not.toBe(hash("buffalo projects"));
   });
 
-  it("resolves hosted login targets while preserving local sync paths", () => {
+  it("resolves hosted login targets", () => {
     const emptyOptions = {
       json: false,
       force: false,
-      push: false,
       dryRun: false,
       yes: false,
       save: false,
@@ -32,32 +30,24 @@ describe("CLI workspace state helpers", () => {
     expect(
       loginBaseUrl({ ...emptyOptions, remote: "https://example.test" }, {}),
     ).toBe("https://example.test");
-    expect(
-      resolveRemotePath(emptyOptions, {
-        projectId: "project-1",
-        syncState: "local-only",
-        lastPushedHash: null,
-        lastPulledHash: null,
-        localHash: "local",
-        remotePath: ".buffalo/remote.project.md",
-        remoteHash: null,
-      }),
-    ).toContain(".buffalo/remote.project.md");
   });
 
-  it("falls back to a local project identity when state is absent", () => {
-    expect(stateProjectId(null)).toBe("local-project");
+  it("takes the project from --project before .buffalo/state.json", async () => {
     expect(
-      stateProjectId({
-        projectId: "project-1",
-        syncState: "synced",
-        lastPushedHash: null,
-        lastPulledHash: null,
-        localHash: "local",
-        remotePath: "remote.md",
-        remoteHash: null,
+      await projectIdFor({
+        json: false,
+        force: false,
+        dryRun: false,
+        yes: false,
+        save: false,
+        markdown: false,
+        daysSet: false,
+        global: false,
+        git: false,
+        quiet: false,
+        project: "p1",
       }),
-    ).toBe("project-1");
+    ).toBe("p1");
   });
 });
 

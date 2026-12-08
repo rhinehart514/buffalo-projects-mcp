@@ -1,6 +1,7 @@
-import { projectScanSignals } from "@buffalo/project-client";
 import {
+  candidateToProjectInput,
   candidateToProjectPreview,
+  projectScanSignals,
   createScanIgnoreClient,
   httpTimeoutMs,
 } from "@buffalo/project-client";
@@ -29,15 +30,14 @@ export function projectWritePreview(
 ) {
   return {
     count: projects.length,
-    privacy: "link",
-    willSend: projects.map((project) => ({
-      title: project.title,
-      description: project.description ?? "",
-      primarySkills: project.primarySkills ?? [],
-      githubRepoUrl: project.githubRepoUrl ?? null,
-      evidenceUrls: project.evidenceUrls ?? [],
-      sourceKey: project.sourceKey ?? null,
-    })),
+    visibility: "private",
+    willSend: projects.map((project) =>
+      candidateToProjectInput({
+        title: project.title,
+        summary: project.description ?? "",
+        key: project.sourceKey ?? `mcp:${project.title}`,
+      }),
+    ),
     willNotSend: [
       "absolute local filesystem paths",
       "file contents",

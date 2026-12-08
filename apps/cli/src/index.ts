@@ -1,6 +1,6 @@
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { parseOptions, positional } from "./cliOptions.js";
+import { parseOptions, positional, type CliOptions } from "./cliOptions.js";
 import { authCommand, configCommand, loginCommand } from "./authCommands.js";
 import {
   addEvidence,
@@ -16,23 +16,8 @@ import {
   logSessionCommand,
   recallCommand,
 } from "./recordCommands.js";
-import {
-  agentCommand,
-  briefCommand,
-  connect,
-  focusCommand,
-  goalCommand,
-  modelCommand,
-  moveCommand,
-  partCommand,
-  projectIdFor,
-  taskCommand,
-} from "./projectModelCommands.js";
 import { recordBriefCommand } from "./recordBrief.js";
-import {
-  briefSinceCommand,
-  writeContextCommand,
-} from "./contextFileCommands.js";
+import { connect, loginBaseUrl, projectIdFor, readConfig } from "./cliWorkspace.js";
 import { workCommand } from "./workCommand.js";
 import { checkCommand } from "./checkCommand.js";
 import { skillsCommand } from "./skillsCommand.js";
@@ -40,15 +25,12 @@ import { exportCommand, recordCommand, scanCommand } from "./scanCommands.js";
 import {
   captureProject,
   ciProject,
-  diffProject,
   examplesCommand,
   previewProject,
-  pullProject,
-  pushProject,
-  statusProject,
 } from "./syncCommands.js";
 import {
   CliActionError,
+  notConnectedError,
   printJson,
   printUsageError,
   usage,
@@ -64,8 +46,32 @@ interface CliErrorOutput {
 
 // The same record that fills from your work is your agent's memory of you.
 // `buffalo context` injects it at session start (read); `buffalo log-session`
-// captures the session's commits at session end (write). `buffalo hooks install`
+// records the session's commits at session end (write). `buffalo hooks install`
 // wires both into Claude Code so the loop turns with zero manual steps.
+
+/** `buffalo brief` and `buffalo context --write`: the record's brief, as a file. */
+async function briefFile(
+  argv: string[],
+  options: CliOptions,
+): Promise<number> {
+  const session = await connect(options);
+  if (!session) {
+    if (options.quiet) return 0;
+    throw notConnectedError(loginBaseUrl(options, await readConfig()));
+  }
+  try {
+    return await recordBriefCommand(
+      argv,
+      options,
+      session,
+      await projectIdFor(options),
+    );
+  } catch (error) {
+    // A hook may never block a session.
+    if (options.quiet) return 0;
+    throw error;
+  }
+}
 
 export async function run(argv = process.argv.slice(2)): Promise<number> {
   const options = parseOptions(argv);
@@ -107,10 +113,6 @@ export async function run(argv = process.argv.slice(2)): Promise<number> {
       return await lintProject(subcommand, options);
     }
 
-    if (command === "status") {
-      return await statusProject(options);
-    }
-
     if (command === "capture") {
       return await captureProject(options);
     }
@@ -119,20 +121,8 @@ export async function run(argv = process.argv.slice(2)): Promise<number> {
       return await examplesCommand(subcommand, options);
     }
 
-    if (command === "diff") {
-      return await diffProject(options);
-    }
-
     if (command === "preview") {
       return await previewProject(options);
-    }
-
-    if (command === "push") {
-      return await pushProject(options);
-    }
-
-    if (command === "pull") {
-      return await pullProject(options);
     }
 
     if (command === "ci") {
@@ -157,53 +147,13 @@ export async function run(argv = process.argv.slice(2)): Promise<number> {
 
     if (command === "context") {
       if (argv.includes("--write")) {
-        return await writeContextCommand(argv, options);
+        return await briefFile(argv, options);
       }
       return await contextCommand(options);
     }
 
     if (command === "brief") {
-      const session = await connect(options);
-      if (session?.token.startsWith("bpk_")) {
-        return await recordBriefCommand(
-          argv,
-          options,
-          session,
-          await projectIdFor(options),
-        );
-      }
-      if (argv.includes("--since")) {
-        return await briefSinceCommand(argv, options);
-      }
-      return await briefCommand(argv, options);
-    }
-
-    if (command === "focus") {
-      return await focusCommand([subcommand, ...rest].join(" "), options);
-    }
-
-    if (command === "goal") {
-      return await goalCommand(subcommand, rest, argv, options);
-    }
-
-    if (command === "part") {
-      return await partCommand(subcommand, rest, argv, options);
-    }
-
-    if (command === "model") {
-      return await modelCommand(subcommand, rest, options);
-    }
-
-    if (command === "move") {
-      return await moveCommand(subcommand, rest, argv, options);
-    }
-
-    if (command === "agent") {
-      return await agentCommand(subcommand, rest, argv, options);
-    }
-
-    if (command === "task") {
-      return await taskCommand(subcommand, rest, argv, options);
+      return await briefFile(argv, options);
     }
 
     if (command === "recall") {

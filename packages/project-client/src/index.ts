@@ -1,10 +1,5 @@
 import { hostedRequestError } from "./hosted.js";
-import type { ProjectReadRepository } from "@buffalo/core/sync";
-import {
-  projectResponseSchema,
-  projectsResponseSchema,
-  type Project,
-} from "@buffalo/schema";
+import { RECORD_LIMITS, recordProjectSchema } from "@buffalo/schema";
 
 export interface HttpProjectReadRepositoryOptions {
   baseUrl: string;
@@ -77,57 +72,66 @@ function trimSlashes(value: string): string {
   return value.replace(/^\/+|\/+$/g, "");
 }
 
-function projectReadEndpoint(baseUrl: string, projectId?: string): string {
-  const root = `${baseUrl.replace(/\/+$/g, "")}/api/builder/projects`;
+// The client has no zod of its own: it reads the record's answers with the
+// schemas it shares, keeping only the fields its callers use.
+export const projectSummarySchema = recordProjectSchema
+  .pick({
+    id: true,
+    name: true,
+    line: true,
+    status: true,
+    visibility: true,
+    updatedAt: true,
+  })
+  .strip();
+export type ProjectSummary = ReturnType<typeof projectSummarySchema.parse>;
 
-  return projectId ? `${root}/${encodeURIComponent(projectId)}` : root;
+const emptyAnswer = recordProjectSchema.pick({}).strip();
+const portfolioSchema = emptyAnswer.extend({
+  projects: emptyAnswer.extend({ project: projectSummarySchema }).array(),
+});
+const oneProjectSchema = emptyAnswer.extend({ project: projectSummarySchema });
+const createdSchema = emptyAnswer.extend({
+  project: recordProjectSchema.pick({ id: true }).strip(),
+});
+
+export interface ProjectReader {
+  list(): Promise<ProjectSummary[]>;
+  get(projectId: string): Promise<ProjectSummary | null>;
 }
 
 /**
- * Authenticated Project reads shared by the published CLI and MCP adapters.
- * The response schemas are the adapter boundary: malformed or private-only
- * fields never become trusted Project data just because the server returned
- * them.
+ * Authenticated reads of the project record (`/api/projects`), shared by the
+ * published CLI and MCP adapters. A session or any Buffalo key works.
  */
 export function createHttpProjectReadRepository(
   options: HttpProjectReadRepositoryOptions,
-): ProjectReadRepository {
+): ProjectReader {
   const fetcher = createAuthenticatedFetch(options);
-  const headers = new Headers({ "content-type": "application/json" });
-  if (options.token) headers.set("authorization", `Bearer ${options.token}`);
 
   return {
-    async list(): Promise<Project[]> {
-      const response = await fetcher(projectReadEndpoint(options.baseUrl), {
-        method: "GET",
-        headers,
-      });
-
+    async list() {
+      const response = await fetcher("/api/projects", { method: "GET" });
       if (!response.ok) {
         throw hostedRequestError(response, "list your Buffalo projects");
       }
-
-      return projectsResponseSchema.parse(await response.json()).projects;
+      return portfolioSchema
+        .parse(await response.json())
+        .projects.map((row) => row.project);
     },
 
-    async get(projectId): Promise<Project | null> {
+    async get(projectId) {
       const response = await fetcher(
-        projectReadEndpoint(options.baseUrl, trimSlashes(projectId)),
-        {
-          method: "GET",
-          headers,
-        },
+        `/api/projects/${encodeURIComponent(trimSlashes(projectId))}`,
+        { method: "GET" },
       );
-
       if (response.status === 404) {
         return null;
       }
-
       if (!response.ok) {
         throw hostedRequestError(response, "read this Buffalo project");
       }
-
-      return projectResponseSchema.parse(await response.json()).project;
+      return oneProjectSchema.parse(await response.json()).project;
     },
   };
 }
@@ -142,21 +146,21 @@ interface DiscoveredProject {
   key: string;
 }
 
-export function candidateToProjectInput(candidate: DiscoveredProject) {
-  const body = {
-    title: candidate.title.slice(0, 500),
-    description: candidate.summary.slice(0, 2000),
-    privacy: "link" as const,
-    primarySkills: candidate.skills.slice(0, 8),
-    evidenceBindings: {
-      customUrls: candidate.evidenceUrls
-        .filter((value) => /^https?:\/\//i.test(value))
-        .slice(0, 10),
-    },
+/** What `POST /api/projects` takes: a name, a line, and an id that makes a retry safe. */
+export interface ProjectCreateInput {
+  name: string;
+  line?: string;
+  clientId?: string;
+}
+
+export function candidateToProjectInput(
+  candidate: Pick<DiscoveredProject, "title" | "summary" | "key">,
+): ProjectCreateInput {
+  return {
+    clientId: `scan:${candidate.key}`.slice(0, RECORD_LIMITS.clientId),
+    name: candidate.title.trim().slice(0, RECORD_LIMITS.nameLength),
+    line: candidate.summary.trim().slice(0, RECORD_LIMITS.lineLength),
   };
-  return candidate.githubRepoUrl
-    ? { ...body, githubRepoUrl: candidate.githubRepoUrl }
-    : body;
 }
 
 export function candidateToProjectPreview(candidate: DiscoveredProject) {
@@ -197,39 +201,30 @@ export function createScanIgnoreClient(
   };
 }
 
-export async function retryProjectModelChange<Current, Result>(
-  read: () => Promise<Current>,
-  write: (current: Current) => Promise<Result>,
-  isConflict: (result: Result) => boolean,
-): Promise<{ result: Result; attempts: number }> {
-  for (let attempts = 1; ; attempts += 1) {
-    const result = await write(await read());
-    if (attempts < 2 && isConflict(result)) continue;
-    return { result, attempts };
-  }
-}
-
+/** `POST /api/projects`: answers 201 with `{ project }`; the same clientId returns the first. */
 export function createProjectRequest(
   options: HttpProjectReadRepositoryOptions,
-  body: string,
-  operationId?: string,
+  input: ProjectCreateInput,
 ): Promise<Response> {
-  const headers = new Headers({ "content-type": "application/json" });
-  if (operationId) headers.set("Idempotency-Key", operationId);
-  return createAuthenticatedFetch(options)("/api/builder/projects", {
+  return createAuthenticatedFetch(options)("/api/projects", {
     method: "POST",
-    headers,
-    body,
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(input),
   });
 }
 
-export function projectScanSignals(
-  projects: Pick<Project, "title" | "githubRepoUrl">[],
-) {
+/** The created project's id from a `POST /api/projects` answer. */
+export async function createdProjectId(response: Response): Promise<string> {
+  return createdSchema.parse(await response.json()).project.id;
+}
+
+/** What a scan dedupes against: the names already in the record. */
+export function projectScanSignals(projects: Pick<ProjectSummary, "name">[]): {
+  existingRepoUrls: string[];
+  existingTitles: string[];
+} {
   return {
-    existingRepoUrls: projects
-      .map((project) => project.githubRepoUrl)
-      .filter((url): url is string => Boolean(url)),
-    existingTitles: projects.map((project) => project.title),
+    existingRepoUrls: [],
+    existingTitles: projects.map((project) => project.name),
   };
 }

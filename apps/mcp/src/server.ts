@@ -1,34 +1,25 @@
 import {
-  registerAppResource,
-  registerAppTool,
-  RESOURCE_MIME_TYPE,
-} from "@modelcontextprotocol/ext-apps/server";
-import {
   McpServer,
   ResourceTemplate,
 } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { projectExamples, projectTemplates } from "@buffalo/projectmd";
 import { z } from "zod";
 
-import { profileCardHtml } from "./generated/profile-card-html.js";
-import { content, resourceContents } from "./format.js";
-import { profileCardResourceUri, buffaloResourceUris } from "./constants.js";
+import { resourceContents } from "./format.js";
+import { buffaloResourceUris } from "./constants.js";
 import { buffaloPrompts, readBuffaloResource } from "./resources.js";
-import { workSummaryInputSchema, templateTypeSchema } from "./schemas.js";
+import { templateTypeSchema } from "./schemas.js";
 import { projectRecordEnabled, registerRecordTools } from "./recordTools.js";
 import { buffaloTools } from "./tools.js";
 
 // Server-level instructions: surfaced to the connecting agent on initialize.
-// Keep the record useful without allowing an agent to silently claim work for
-// the builder: reads are ambient context, while writes require approval.
+// Reads are ambient context; writes require the Builder's approval.
 const SERVER_INSTRUCTIONS = [
-  "Buffalo Projects can preserve this Builder's private WorkEntry evidence across sessions.",
+  "Buffalo Projects keeps this Builder's projects and what happens on them.",
   "",
-  "AT THE START of a coding or work session, call buffalo.list_work (and/or buffalo.get_work_summary) to load what this builder has already shipped. Build on their real history; do not start cold or redo work they've already solved.",
+  "Local tools (buffalo.scan_repo, buffalo.find_projects) read only roots the Builder approved. Show their preview before calling buffalo.add_projects, and add only the candidates the Builder picks.",
   "",
-  "WHEN the Builder explicitly approves recording a shipped unit of work, call buffalo.log_work with a one-line summary of what THEY accomplished (their contribution and judgment, not raw diffs). Each WorkEntry is private activity evidence by default; the Builder chooses what to make public.",
-  "",
-  "Do not log trivial or in-progress steps, never fabricate work, and always ask for explicit owner approval before calling buffalo.log_work. A WorkEntry records reported activity; it does not prove an external Result.",
+  "Never fabricate work, and ask before any hosted write.",
 ].join("\n");
 
 export function createBuffaloMcpServer(
@@ -58,63 +49,6 @@ export function createBuffaloMcpServer(
   if (options.projectRecord ?? projectRecordEnabled()) {
     registerRecordTools(server, options.stateless ?? false);
   }
-
-  registerAppTool(
-    server,
-    "buffalo.get_work_summary",
-    {
-      title: "Get Buffalo work velocity",
-      description: buffaloTools["buffalo.get_work_summary"].description,
-      inputSchema: workSummaryInputSchema,
-      annotations: { readOnlyHint: true },
-      _meta: {
-        ui: {
-          resourceUri: profileCardResourceUri,
-          visibility: ["model", "app"],
-        },
-      },
-    },
-    async (input) => {
-      const velocity = await buffaloTools["buffalo.get_work_summary"].handler(
-        workSummaryInputSchema.parse(input ?? {}),
-      );
-      return {
-        ...content(
-          velocity,
-          `${velocity.totalEntries} work entries across ${velocity.activeDays} active day(s).`,
-        ),
-        structuredContent: velocity,
-      };
-    },
-  );
-
-  registerAppResource(
-    server,
-    "buffalo-profile-card",
-    profileCardResourceUri,
-    {
-      title: "Buffalo Projects profile card",
-      description:
-        "Inline profile card for buffalo.get_work_summary: builder identity, work-velocity heatmap, latest entry, and a link to the public record.",
-      mimeType: RESOURCE_MIME_TYPE,
-      _meta: {
-        ui: {
-          // Self-contained view: no external scripts, styles, or network.
-          csp: { connectDomains: [], resourceDomains: [] },
-          prefersBorder: false,
-        },
-      },
-    },
-    async () => ({
-      contents: [
-        {
-          uri: profileCardResourceUri,
-          mimeType: RESOURCE_MIME_TYPE,
-          text: profileCardHtml,
-        },
-      ],
-    }),
-  );
 
   server.registerResource(
     "project-schema",
@@ -200,7 +134,7 @@ export function createBuffaloMcpServer(
                 : "First ask me which local roots are approved to scan, such as ~/Projects, ~/Developer, or a specific repo.",
               "Run buffalo.find_projects only on approved roots.",
               "Show the redacted preview and what would be sent before creating anything.",
-              "Create link-only projects only after I approve specific candidates.",
+              "Create projects only after I approve specific candidates.",
             ].join("\n"),
           },
         },
@@ -231,7 +165,7 @@ export function createBuffaloMcpServer(
               "Run buffalo.scan_repo on the approved repo/root.",
               "Then build a concise record: project title, what it is, recent work, evidence/source signals, missing evidence, and next best proof.",
               "Include a privacy receipt: local metadata only, no raw source dump, no secrets, no hosted write by default.",
-              "Ask before calling buffalo.add_projects, buffalo.log_work, or any hosted write.",
+              "Ask before calling buffalo.add_projects or any hosted write.",
             ].join("\n"),
           },
         },

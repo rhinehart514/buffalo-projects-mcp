@@ -7,7 +7,6 @@ export {
   buffaloMcpPackage,
   buffaloResources,
   accountCapabilityBoundary,
-  profileCardResourceUri,
 } from "./constants.js";
 export {
   type HostedRequestContext,

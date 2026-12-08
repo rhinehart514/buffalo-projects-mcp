@@ -13,33 +13,32 @@ import {
   projectFromMarkdown,
   projectTemplateTypes,
 } from "@buffalo/projectmd";
-import { projectSchema, type ProjectTemplateType } from "@buffalo/schema";
-import type { CliOptions } from "./cliOptions.js";
-import { boundedFetch } from "@buffalo/project-client";
 import {
+  RECORD_LIMITS,
+  projectSchema,
+  type ProjectTemplateType,
+} from "@buffalo/schema";
+import type { CliOptions } from "./cliOptions.js";
+import {
+  CliActionError,
   hostedActionError,
   notConnectedError,
   ok,
   printJson,
   printJsonOr,
   printUsageError,
-  publicPageUrl,
 } from "./cliOutput.js";
+import { recordEvents } from "./recordCommands.js";
 import {
+  connect,
   cwdPath,
   exists,
-  loginBaseUrl,
-  readAuthToken,
+  projectIdFor,
   readConfig,
   readProjectMarkdown,
   updateLocalHash,
   writeMetadata,
 } from "./cliWorkspace.js";
-
-interface LoggedWorkResponse {
-  entry?: { id?: string };
-  handle?: string | null;
-}
 
 export async function promptForTemplateType(
   fallback: ProjectTemplateType,
@@ -113,7 +112,7 @@ export async function initProject(options: CliOptions): Promise<number> {
   if (options.json) {
     printJson(result);
   } else {
-    ok("created project.md", ["next: buffalo lint, then buffalo push"]);
+    ok("created project.md", ["next: buffalo lint"]);
   }
   return 0;
 }
@@ -178,7 +177,7 @@ export async function newFromExample(options: CliOptions): Promise<number> {
     printJson(result);
   } else {
     ok(`created project.md from ${example.id}`, [
-      "next: buffalo lint, then buffalo push",
+      "next: buffalo lint",
     ]);
   }
   return 0;
@@ -290,7 +289,7 @@ export async function addMilestone(
   return 0;
 }
 
-/** Append hosted work with CLI provenance, without changing local project.md. */
+/** A note on the project's timeline, without changing local project.md. */
 export async function logWork(
   title: string,
   options: CliOptions,
@@ -299,61 +298,46 @@ export async function logWork(
   if (!trimmed) {
     printUsageError(
       options,
-      'Missing work entry. Try: buffalo log "shipped the onboarding flow".',
+      'Missing note. Try: buffalo log "shipped the onboarding flow".',
     );
     return 1;
   }
 
-  const config = await readConfig();
-  const token = await readAuthToken(config);
-  const baseUrl = loginBaseUrl(options, config);
-  if (!token) {
-    throw notConnectedError(baseUrl);
+  const session = await connect(options);
+  if (!session) {
+    throw notConnectedError();
+  }
+  const projectId = await projectIdFor(options);
+  if (!projectId) {
+    throw new CliActionError({
+      error: "Which project? This folder isn't connected to one.",
+      next: "Pass --project <id> (the id in the project's address on Buffalo Projects).",
+    });
   }
 
-  const response = await boundedFetch(
-    `${baseUrl.replace(/\/+$/g, "")}/api/builder/work-entries`,
+  const response = await recordEvents(session, projectId, [
     {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({
-        title: trimmed,
-        annotation: options.note,
-        projectId: options.project,
-        source: "cli",
-        operationId: randomUUID(),
-      }),
+      clientId: `cli:${randomUUID()}`,
+      kind: "note",
+      title: trimmed.slice(0, RECORD_LIMITS.title),
+      body: options.note?.slice(0, RECORD_LIMITS.body),
     },
-  );
+  ]);
 
   if (!response.ok) {
     const detail = await response.text().catch(() => "");
     throw hostedActionError(
       response,
-      "log your work entry",
-      baseUrl,
+      "note this on the project",
+      session.baseUrl,
       detail || undefined,
     );
   }
 
-  const data: LoggedWorkResponse = await response.json();
-  const result = {
-    ok: true,
-    logged: { title: trimmed, note: options.note, projectId: options.project },
-    entryId: data.entry?.id,
-    handle: data.handle ?? null,
-  };
-  if (options.json) {
-    printJson(result);
-  } else {
-    const details = [trimmed];
-    if (data.handle) {
-      details.push(`→ live at ${publicPageUrl(baseUrl, data.handle)}`);
-    }
-    ok("logged to your work page", details);
-  }
+  printJsonOr(
+    options,
+    { ok: true, logged: { title: trimmed, note: options.note, projectId } },
+    () => ok("noted on the project", [trimmed]),
+  );
   return 0;
 }

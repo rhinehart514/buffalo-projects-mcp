@@ -14,7 +14,6 @@ import {
   askLine,
   findCheckouts,
   personOnly,
-  prUrlIn,
   recordPrompt,
   repoFromSourceKey,
   resultLine,
@@ -73,15 +72,6 @@ describe("agentCommand", () => {
     const plan = agentCommand("codex exec {prompt}", "$(rm -rf ~)");
     expect(plan.command).toBe('codex exec "$BUFFALO_HANDOFF_PROMPT"');
     expect(plan.command).not.toContain("rm -rf");
-  });
-});
-
-describe("prUrlIn", () => {
-  it("finds the draft PR the agent opened", () => {
-    expect(
-      prUrlIn("Opened https://github.com/me/app/pull/42 as a draft."),
-    ).toBe("https://github.com/me/app/pull/42");
-    expect(prUrlIn("no pr")).toBeUndefined();
   });
 });
 

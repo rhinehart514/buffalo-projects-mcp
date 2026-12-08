@@ -1,11 +1,8 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import {
   buffaloPrompts,
   buffaloTools,
-  createBuffaloMcpServer,
-  profileCardResourceUri,
   readBuffaloResource,
 } from "./index.js";
 import { runHttpServer } from "./http.js";
@@ -17,10 +14,6 @@ type SmokePayload = { [key: string]: SmokePayloadValue | undefined };
 
 function isSmokePayload(value: unknown): value is SmokePayload {
   return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
-function isString(value: unknown): value is string {
-  return typeof value === "string";
 }
 
 function isAddressInfo(
@@ -61,16 +54,6 @@ assert(
   suggestions.some((item) => item.source.includes("loom.com")),
   "suggest_evidence found context URL",
 );
-const milestone = buffaloTools["buffalo.preview_work_entry"].handler({
-  markdown: draft.markdown,
-  title: "Shipped prototype",
-  date: "2026-05-17",
-});
-assert(
-  milestone.markdown.includes("Shipped prototype"),
-  "preview_work_entry returned edited markdown",
-);
-
 const scan = await buffaloTools["buffalo.scan_repo"].handler({
   cwd: process.cwd(),
 });
@@ -161,23 +144,18 @@ assert(
 );
 
 const hostedProject = {
-  ...draft.project,
   id: "project-1",
-  builderId: "builder-1",
-  createdAt: draft.project.createdAt.toISOString(),
-  lastActiveAt: draft.project.lastActiveAt.toISOString(),
+  name: draft.project.title,
+  line: "",
+  status: "active",
+  visibility: "private",
+  updatedAt: new Date().toISOString(),
 };
 const hostedMcpProject = {
   ...hostedProject,
   id: "project-mcp",
-  title: "buffalo-projects-mcp",
-  description: "",
-  githubRepoUrl: "https://github.com/rhinehart514/buffalo-projects-mcp",
-  primarySkills: [],
+  name: "buffalo-projects-mcp",
 };
-const today = new Date().toISOString().slice(0, 10);
-let savedWorkPayload: SmokePayload = {};
-let vouchPayload: SmokePayload = {};
 let ignoredKeysPayload: string[] = [];
 
 async function readJsonBody(request: IncomingMessage) {
@@ -203,99 +181,26 @@ const hostedServer = createServer(async (request, response) => {
 
   const url = new URL(request.url ?? "/", "http://127.0.0.1");
 
-  if (url.pathname === "/api/builder/projects") {
+  if (url.pathname === "/api/projects") {
     if (request.method === "POST") {
       response.statusCode = 201;
-      response.end(JSON.stringify({ project: { id: "new-1", slug: "new-1" } }));
+      response.end(JSON.stringify({ project: { ...hostedProject, id: "new-1" } }));
       return;
     }
     response.end(
-      JSON.stringify({ projects: [hostedProject, hostedMcpProject] }),
-    );
-    return;
-  }
-
-  if (url.pathname === "/api/builder/projects/project-1") {
-    response.end(JSON.stringify({ project: hostedProject }));
-    return;
-  }
-
-  if (url.pathname === "/api/builder/work-entries") {
-    if (request.method === "POST") {
-      savedWorkPayload = await readJsonBody(request);
-      response.statusCode = 201;
-      response.end(
-        JSON.stringify({
-          handle: "smoke-builder",
-          entry: {
-            id: "work-1",
-            projectId: savedWorkPayload["projectId"],
-            source: savedWorkPayload["source"],
-            title: savedWorkPayload["title"],
-            annotation: savedWorkPayload["annotation"],
-            visibility: savedWorkPayload["visibility"],
-            dateKey: today,
-            occurredAt: new Date().toISOString(),
-            createdAt: new Date().toISOString(),
-          },
-        }),
-      );
-      return;
-    }
-
-    const entries = [
-      {
-        id: "work-1",
-        projectId: "project-1",
-        source: "mcp",
-        title: "Shipped MCP smoke path",
-        visibility: "private",
-        dateKey: today,
-      },
-      {
-        id: "work-2",
-        projectId: "project-1",
-        source: "github_commit",
-        title: "Wire velocity view",
-        visibility: "public",
-        dateKey: today,
-      },
-    ];
-    const source = url.searchParams.get("source");
-    response.end(
       JSON.stringify({
-        entries: source
-          ? entries.filter((entry) => entry.source === source)
-          : entries,
-        nextCursor: null,
+        projects: [
+          { project: hostedProject, state: {} },
+          { project: hostedMcpProject, state: {} },
+        ],
+        people: {},
       }),
     );
     return;
   }
 
-  if (url.pathname === "/api/builder/me") {
-    response.end(
-      JSON.stringify({
-        builder: {
-          name: "Smoke Builder",
-          handle: "smoke-builder",
-          oneLiner: "Ships small tools weekly.",
-        },
-      }),
-    );
-    return;
-  }
-
-  if (url.pathname === "/api/builder/me/vouch-tokens") {
-    vouchPayload = await readJsonBody(request);
-    response.statusCode = 201;
-    response.end(
-      JSON.stringify({
-        token: "vouch-smoke",
-        url: "https://buffaloprojects.com/vouch/vouch-smoke",
-        expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
-      }),
-    );
+  if (url.pathname === "/api/projects/project-1") {
+    response.end(JSON.stringify({ project: hostedProject, state: {} }));
     return;
   }
 
@@ -338,149 +243,9 @@ const fetched = await buffaloTools["buffalo.get_project"].handler({
 const added = await buffaloTools["buffalo.add_projects"].handler({
   projects: [{ title: "Lab Inventory", description: "A scanned project." }],
 });
-const savedWork = await buffaloTools["buffalo.log_work"].handler({
-  projectId: "project-1",
-  title: "Shipped MCP smoke path",
-  note: "The agent captured a concrete work entry.",
-  sourceUrl: "https://github.com/rhinehart514/buffalo-projects-mcp/pull/1",
-  visibility: "private",
-});
-const listedWork = await buffaloTools["buffalo.list_work"].handler({
-  projectId: "project-1",
-  source: "mcp",
-});
-const velocity = await buffaloTools["buffalo.get_work_summary"].handler({
-  projectId: "project-1",
-  days: 7,
-});
-const vouch = await buffaloTools["buffalo.request_vouch"].handler({
-  projectId: "project-1",
-  note: "Please validate this work.",
-  expiresInDays: 7,
-});
-const refresh = await buffaloTools["buffalo.refresh_projects"].handler({
-  roots: [process.cwd()],
-  maxCandidates: 10,
-});
 const ignored = await buffaloTools["buffalo.ignore_projects"].handler({
   keys: [inventory.candidates[0]!.sourceKey],
 });
-// Run a real client against the real server in-process and verify what an
-// MCP Apps host (Claude/ChatGPT) would see: the tool advertises its ui://
-// resource, the resource serves the self-contained HTML view, and the tool
-// result carries both plain text (graceful degradation) and
-// structuredContent (what the card renders).
-const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-const appsServer = createBuffaloMcpServer();
-const appsClient = new Client({ name: "smoke-client", version: "0.0.0" });
-await Promise.all([
-  appsServer.connect(serverTransport),
-  appsClient.connect(clientTransport),
-]);
-
-const listedTools = await appsClient.listTools();
-const velocityTool = listedTools.tools.find(
-  (tool) => tool.name === "buffalo.get_work_summary",
-);
-assert(velocityTool, "buffalo.get_work_summary is listed");
-// SAFETY: the MCP SDK exposes the tool input schema as a JSON-schema object.
-const velocityInputProperties = (
-  velocityTool.inputSchema as {
-    properties?: Record<string, unknown>;
-  }
-).properties;
-assert(
-  !velocityInputProperties?.["baseUrl"] && !velocityInputProperties?.["token"],
-  "hosted tool schemas do not expose credential or destination overrides",
-);
-// SAFETY: this tool's registration supplies the documented MCP Apps metadata shape.
-const velocityToolUi = velocityTool._meta?.["ui"] as
-  | { resourceUri?: string }
-  | undefined;
-assert(
-  velocityToolUi?.resourceUri === profileCardResourceUri,
-  "buffalo.get_work_summary declares its MCP App view via _meta.ui.resourceUri",
-);
-assert(
-  velocityTool._meta?.["ui/resourceUri"] === profileCardResourceUri,
-  "buffalo.get_work_summary keeps the legacy ui/resourceUri key for older hosts",
-);
-
-const listedResources = await appsClient.listResources();
-const cardResource = listedResources.resources.find(
-  (resource) => resource.uri === profileCardResourceUri,
-);
-assert(cardResource, "profile card ui:// resource is listed");
-assert(
-  cardResource.mimeType === "text/html;profile=mcp-app",
-  "profile card resource uses the MCP Apps MIME type",
-);
-
-const readCard = await appsClient.readResource({
-  uri: profileCardResourceUri,
-});
-const cardContent = readCard.contents[0];
-assert(
-  cardContent !== undefined &&
-    cardContent.mimeType === "text/html;profile=mcp-app" &&
-    "text" in cardContent &&
-    cardContent.text.length > 0,
-  "profile card resource read returns HTML text with the MCP Apps MIME type",
-);
-const cardHtml = cardContent.text;
-assert(
-  cardHtml.includes("Buffalo Projects") &&
-    cardHtml.includes("heatmap") &&
-    !/\bsrc=["']https?:/.test(cardHtml),
-  "profile card HTML is self-contained Buffalo Projects markup",
-);
-// Parse the inline bundle the way a browser would. This catches whole-script
-// corruption (e.g. `$&`-style substitution artifacts from templating) that
-// string-presence checks sail past — a card that does not parse renders as a
-// blank iframe in every host.
-{
-  const scriptMatch = cardHtml.match(/<script>([\s\S]*?)<\/script>/);
-  assert(scriptMatch?.[1], "profile card HTML contains its inline bundle");
-  try {
-    new Function(scriptMatch[1].replaceAll("<\\/script", "</script"));
-  } catch (error) {
-    assert(
-      false,
-      `profile card inline bundle is not parseable JavaScript: ${String(error)}`,
-    );
-  }
-}
-
-const appsVelocityResult = await appsClient.callTool({
-  name: "buffalo.get_work_summary",
-  arguments: { days: 7 },
-});
-// SAFETY: the real get_work_summary tool returns this documented structuredContent shape.
-const appsVelocity = appsVelocityResult.structuredContent as {
-  totalEntries?: number;
-  byDay?: Record<string, number>;
-  builder?: { handle?: string; profileUrl?: string };
-};
-assert(
-  Array.isArray(appsVelocityResult.content) &&
-    appsVelocityResult.content.some((block) => block.type === "text"),
-  "get_work_summary keeps plain text content for hosts without MCP Apps",
-);
-assert(
-  appsVelocity?.totalEntries === 2,
-  "get_work_summary structuredContent carries the velocity summary",
-);
-assert(
-  (appsVelocity.byDay?.[today] ?? 0) === 2,
-  "get_work_summary structuredContent carries real day counts for the heatmap",
-);
-assert(
-  appsVelocity.builder?.handle === "smoke-builder" &&
-    appsVelocity.builder?.profileUrl === `${hostedBaseUrl}/b/smoke-builder`,
-  "get_work_summary structuredContent carries builder identity",
-);
-await appsClient.close();
-await appsServer.close();
 // Boot the real HTTP entrypoint, drive it with a real MCP client over
 // Streamable-HTTP, and prove: (1) the server boots and accepts a live MCP
 // session; (2) the /health probe answers; (3) auth is enforced per request —
@@ -611,43 +376,9 @@ assert(
 );
 assert(added.created.length === 1, "add_projects created a project");
 assert(
-  added.created[0]?.url.includes("/app/new-1"),
-  "add_projects returned the workspace URL",
+  added.created[0]?.projectId === "new-1",
+  "add_projects returned the new project id",
 );
-assert(
-  savedWork.handle === "smoke-builder",
-  "log_work returned builder handle",
-);
-assert(
-  savedWork.url?.includes("/b/smoke-builder"),
-  "log_work returned page URL",
-);
-assert(savedWorkPayload["source"] === "mcp", "log_work writes MCP source");
-const savedOperationId = savedWorkPayload["operationId"];
-assert(
-  isString(savedOperationId) && savedOperationId.startsWith("mcp:"),
-  "log_work sends stable operation id",
-);
-assert(
-  savedWorkPayload["sourceUrl"] ===
-    "https://github.com/rhinehart514/buffalo-projects-mcp/pull/1",
-  "log_work sends sourceUrl",
-);
-assert(listedWork.count === 1, "list_work filters by source");
-assert(
-  velocity.totalEntries === 2,
-  "get_work_summary counts recent work entries",
-);
-assert(
-  velocity.bySource["github"] === 1,
-  "get_work_summary buckets GitHub work",
-);
-assert(vouch.token === "vouch-smoke", "request_vouch returned token");
-assert(
-  vouchPayload["projectId"] === "project-1",
-  "request_vouch sends project id",
-);
-assert(refresh.matches.length >= 1, "refresh_projects matched hosted project");
 assert(
   ignored.keys.includes(inventory.candidates[0]!.sourceKey),
   "ignore_projects returned ignored key",
@@ -682,8 +413,6 @@ console.log(
       prompts: Object.keys(buffaloPrompts),
       suggestions: suggestions.length,
       hostedProjects: listed.projects.length,
-      hostedWorkEntries: listedWork.count,
-      velocityEntries: velocity.totalEntries,
       resumeHighlights: resumeBrief.projectHighlights.length,
     },
     null,

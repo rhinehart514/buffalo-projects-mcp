@@ -1,20 +1,54 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
+import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 
 import { createAuthenticatedFetch } from "@buffalo/project-client";
 
 import type { CliOptions } from "./cliOptions.js";
+import { optionValue } from "./cliOptions.js";
 import { CliActionError, printJson } from "./cliOutput.js";
-import { scrubSecrets } from "./contextFile.js";
-import { contextTarget } from "./contextFileCommands.js";
+import { cwdPath } from "./cliWorkspace.js";
 
-// `buffalo brief` with an agent's own key (`bpk_…`): the project record's brief
+// `buffalo brief` (and `buffalo context --write`): the project record's brief
 // (what the project is, what agents may touch, what's left before its next
 // stage) written where every agent in this folder reads it. The brief is
 // edited on the project page, never in this file; the file says which version
 // it holds so a stale copy is easy to spot.
 
 const VERSION_LINE = /^<!-- buffalo-brief v(\d+) /u;
+const DEFAULT_CONTEXT_PATH = ".buffalo/context.md";
+const SECRET_PATTERNS: readonly RegExp[] = [
+  /\bsk-[A-Za-z0-9_-]{16,}/gu,
+  /\bgh[pousr]_[A-Za-z0-9]{20,}/gu,
+  /\bxox[abprs]-[A-Za-z0-9-]{10,}/gu,
+  /\bAKIA[0-9A-Z]{16}\b/gu,
+  /\bBearer\s+[A-Za-z0-9._~+/=-]{20,}/gu,
+  /\b(?:api[_-]?key|token|secret|password)\s*[:=]\s*\S{8,}/giu,
+];
+
+/** The file is shared with teammates and may be committed by accident. */
+function scrubSecrets(text: string): string {
+  return SECRET_PATTERNS.reduce(
+    (out, pattern) => out.replace(pattern, "[redacted]"),
+    text,
+  );
+}
+
+/** Where the brief goes: --path, else .buffalo/context.md, always inside this folder. */
+function contextTarget(argv: readonly string[]): {
+  absolute: string;
+  relPath: string;
+} {
+  const requested = optionValue([...argv], "--path") ?? DEFAULT_CONTEXT_PATH;
+  const absolute = isAbsolute(requested) ? requested : cwdPath(requested);
+  const relPath = relative(process.cwd(), absolute);
+  if (!relPath || relPath.startsWith("..") || isAbsolute(relPath)) {
+    throw new CliActionError({
+      error: "The context file has to live inside this folder.",
+      next: `Use a path under ${process.cwd()}, e.g. --path ${DEFAULT_CONTEXT_PATH}`,
+    });
+  }
+  return { absolute: resolve(absolute), relPath: relPath.split(sep).join("/") };
+}
 
 /** The file's text: a version line, then the brief exactly as the record words it. */
 export function recordBriefFile(
