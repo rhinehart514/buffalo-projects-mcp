@@ -3,6 +3,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { registerAskTools } from "./askTools.js";
 import { registerBoardApp } from "./boardApp.js";
 import { registerFanoutTools } from "./fanoutTools.js";
+import { registerFundingTools } from "./fundingTools.js";
 import { registerPipelineTools } from "./pipelineTools.js";
 import { registerSignalTools } from "./signalTools.js";
 import { registerRecipeTools } from "./recipeTools.js";
@@ -18,6 +19,7 @@ const GROUPS: readonly ((server: McpServer, stateless: boolean) => void)[] = [
   registerBoardApp,
   registerSignalTools,
   registerPipelineTools,
+  registerFundingTools,
 ];
 
 /** `stateless`: the hosted route, where nothing survives between requests. */

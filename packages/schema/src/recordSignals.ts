@@ -26,6 +26,16 @@ export const signalKindSchema = z.enum([
   "join-asked",
   /** A person is now on a project with you, or you are on theirs. */
   "joined",
+  /** Someone else on the project shipped: a commit, deploy or release landed. */
+  "shipped",
+  /** A real check that passed now fails. */
+  "check-failed",
+  /** A check that failed passes again. */
+  "check-fixed",
+  /** Nothing moved on an active project for 14 days. */
+  "quiet",
+  /** Someone on the project sent an application: don't send it twice. */
+  "submitted",
 ]);
 export type SignalKind = z.infer<typeof signalKindSchema>;
 

@@ -30,6 +30,7 @@ export const BRIEF_SECTION_WORD: Readonly<Record<BriefSection, string>> = {
   mustNotBreak: "What must not break",
   why: "Why it's paused",
   restart: "What would restart it",
+  company: "Company facts",
 };
 
 export const BOUNDARY_SURFACE_WORD: Readonly<Record<BoundarySurface, string>> =
@@ -93,7 +94,9 @@ export function briefSectionsInOrder(
   const others = [
     ...new Set(
       brief.lines
-        .filter((line) => line.state === "kept" && !asked.includes(line.section))
+        .filter(
+          (line) => line.state === "kept" && !asked.includes(line.section),
+        )
         .map((line) => line.section),
     ),
   ];

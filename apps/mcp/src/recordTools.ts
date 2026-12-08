@@ -3,6 +3,8 @@ import {
   assigneeSchema,
   boundarySurfaceSchema,
   briefSectionSchema,
+  changesCursorSchema,
+  COMPANY_FACT_HELP,
   eventInputSchema,
   loopActionSchema,
   runScheduleSchema,
@@ -32,6 +34,12 @@ import { holdForAnswer } from "./signalTools.js";
 const RECORD_RULE =
   "Everything you record is private and attributed to this agent key. You cannot publish, change who owns a project, change its status, or close a loop that needs a person; those wait for the owner. Each project's brief says what it is and what you may touch (Free, Free with undo, Ask first, Never): read it with buffalo.project first and stay inside it. Writes made under an older brief are refused until you read the new one.";
 
+/** What a changes read returns, kept as JSON for the agent. */
+const changesReadSchema = z.object({
+  changes: z.array(z.json()),
+  cursor: z.string().nullable(),
+  more: z.boolean(),
+});
 
 const loopsSchema = z.looseObject({
   openLoops: z.array(z.looseObject({ id: z.string() })).default([]),
@@ -92,7 +100,6 @@ interface RecordTool<Schema extends z.ZodObject<z.ZodRawShape>> {
   readonly schema: Schema;
   readonly handler: (input: z.output<Schema>) => Promise<Json>;
 }
-
 
 const statelessWriteSchema = z.looseObject({
   projectId: projectIdSchema,
@@ -178,22 +185,44 @@ export function registerRecordTools(
     name: "buffalo.project",
     title: "Read one project's brief",
     readOnly: true,
-    description: `One project's brief first: what it is, what you may touch (Free, Free with undo, Ask first, Never) and what's left before its next stage, with its version. Then its state, sources, open loops (with ids you can claim), latest events, and joinAsks: people who asked to work on it, whom only a person on the project adds, on the site. Read it before working on a project; your writes carry this version. ${RECORD_RULE}`,
-    schema: z.object({ projectId: projectIdSchema }).strict(),
-    handler: async ({ projectId }) => {
+    description: `One project's brief first: what it is, what you may touch (Free, Free with undo, Ask first, Never) and what's left before its next stage, with its version. Then its state, sources, open loops (with ids you can claim), latest events, and joinAsks: people who asked to work on it, whom only a person on the project adds, on the site. Read it before working on a project; your writes carry this version. Pass since (the changesCursor from your last read) to get changes: everything recorded after it, oldest first, each with when, its kind, who did it, a summary, its data, its source and when that source last stood behind it. Keep the returned changesCursor for next time. Changes from the last minute can come again with the same id, so a slow write is never skipped: skip ids you already handled. ${RECORD_RULE}`,
+    schema: z
+      .object({
+        projectId: projectIdSchema,
+        since: changesCursorSchema.optional(),
+      })
+      .strict(),
+    handler: async ({ projectId, since }) => {
       const brief = await briefs.read(projectId);
-      const record = await call(
-        `/api/projects/${projectId}`,
-        "read the project",
-      );
-      return { briefVersion: brief.version, brief: brief.markdown, record };
+      const changesPath = `/api/projects/${projectId}/changes${since ? `?since=${encodeURIComponent(since)}` : ""}`;
+      const [record, changes] = await Promise.all([
+        call(`/api/projects/${projectId}`, "read the project"),
+        since
+          ? call(changesPath, "read the changes").then((raw) =>
+              changesReadSchema.parse(raw),
+            )
+          : // Only the cursor is wanted here: a missed one never blocks reading the brief.
+            call(changesPath, "read the changes").then(
+              (raw) => changesReadSchema.safeParse(raw).data ?? null,
+              () => null,
+            ),
+      ]);
+      const read = {
+        briefVersion: brief.version,
+        brief: brief.markdown,
+        changesCursor: changes?.cursor ?? null,
+        record,
+      };
+      return since && changes
+        ? { ...read, changes: changes.changes, moreChanges: changes.more }
+        : read;
     },
   });
   add({
     name: "buffalo.record",
     title: "Record events on a project",
     readOnly: false,
-    description: `Append up to 50 events to one project. Give each a clientId you would reuse on retry (a run id, commit sha, finding id): retries never duplicate. Kinds: note, decision, finding, task, question, check, measure, release, deploy, commit, focus. A finding or task opens a loop any agent can take; a question or your decision opens one only a person can close. When you ship on a Free-with-undo surface, record the deploy or release with data { surface, undo } saying how to take it back. To cross an Ask-first boundary use buffalo.ask instead. ${RECORD_RULE}`,
+    description: `Append up to 50 events to one project. Give each a clientId you would reuse on retry (a run id, commit sha, finding id): retries never duplicate. Kinds: note, decision, finding, task, question, check, measure, release, deploy, commit, focus, submission (after a person sent an application: data { programId, receiptUrl }). A finding or task opens a loop any agent can take; a question or your decision opens one only a person can close. When you ship on a Free-with-undo surface, record the deploy or release with data { surface, undo } saying how to take it back. To cross an Ask-first boundary use buffalo.ask instead. ${RECORD_RULE}`,
     schema: z
       .object({
         projectId: projectIdSchema,
@@ -350,7 +379,13 @@ export function registerRecordTools(
     name: "buffalo.propose",
     title: "Propose a line for a project's brief",
     readOnly: false,
-    description: `Propose one line for a section of a project's brief (the problem, who it's for, what we promise users, what must not break, and so on) when you learned something an owner should know. It shows faded on the project until a person accepts or dismisses it; it is never a rule until accepted. Say why in reason. ${RECORD_RULE}`,
+    description: `Propose one line for a section of a project's brief (the problem, who it's for, what we promise users, what must not break, and so on) when you learned something an owner should know. It shows faded on the project until a person accepts or dismisses it; it is never a rule until accepted. Say why in reason. Section company holds facts programs ask about, one "key: value" per line: ${Object.entries(
+      COMPANY_FACT_HELP,
+    )
+      .map(([key, help]) => `${key} (${help})`)
+      .join(
+        "; ",
+      )}. Propose one only from what a person told you; the owners hear about it and confirm it. ${RECORD_RULE}`,
     schema: z
       .object({
         projectId: projectIdSchema,
@@ -411,7 +446,9 @@ export function registerRecordTools(
           status: () => requestStatus(projectId, asked),
         });
       if (loopId) {
-        return wait ? hold(loopId, title ?? "the request") : requestStatus(projectId, loopId);
+        return wait
+          ? hold(loopId, title ?? "the request")
+          : requestStatus(projectId, loopId);
       }
       if (!title || !surface) {
         throw new Error(

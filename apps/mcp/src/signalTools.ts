@@ -77,6 +77,15 @@ const NEXT: Readonly<Record<RecordSignal["kind"], string>> = {
     "Someone asked to work on this project: only an owner, in person, says yes.",
   joined:
     "Someone new is on this project: they can be handed work and read its brief.",
+  shipped:
+    "A teammate shipped: read buffalo.project with since to see exactly what changed.",
+  "check-failed":
+    "A real check that passed now fails: read buffalo.project with since, and take or hand the fix.",
+  "check-fixed": "A check that failed passes again.",
+  quiet:
+    "Nothing moved on this project for 14 days: tell a person, don't invent work.",
+  submitted:
+    "Someone on this project sent an application: buffalo.funding shows it, so it isn't sent twice.",
 };
 
 /**

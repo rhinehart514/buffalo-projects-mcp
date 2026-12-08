@@ -396,4 +396,6 @@ export * from "./recordProof";
 export * from "./recordPipelines";
 export * from "./recordRecipes";
 export * from "./recordSignals";
+export * from "./recordCompany";
+export * from "./recordChanges";
 export * from "./recordOutcomes";

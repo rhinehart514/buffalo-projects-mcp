@@ -163,6 +163,8 @@ export const briefSectionSchema = z.enum([
   "mustNotBreak",
   "why",
   "restart",
+  /** Facts about the company a program asks for, one `key: value` per line. */
+  "company",
 ]);
 export type BriefSection = z.infer<typeof briefSectionSchema>;
 
@@ -210,7 +212,9 @@ export const recordBriefSchema = z
   .object({
     /** Goes up whenever a kept line or a boundary changes. Agents cite it. */
     version: z.number().int().min(1),
-    lines: z.array(briefLineSchema).max(RECORD_BRIEF_LIMITS.lines + RECORD_BRIEF_LIMITS.proposals),
+    lines: z
+      .array(briefLineSchema)
+      .max(RECORD_BRIEF_LIMITS.lines + RECORD_BRIEF_LIMITS.proposals),
     boundaries: boundaryOverridesSchema,
   })
   .strict();
@@ -346,6 +350,8 @@ export const eventKindSchema = z.enum([
   "loop",
   "source",
   "project",
+  /** A person sent an application; the record keeps it so nobody sends it twice. */
+  "submission",
 ]);
 export type EventKind = z.infer<typeof eventKindSchema>;
 
@@ -440,6 +446,8 @@ export const EVENT_KIND_RULES: Readonly<Record<EventKind, EventKindRule>> = {
     publishable: false,
     internal: true,
   },
+  // Recorded after a person submitted, by them or their agent; never a send.
+  submission: { writers: ["person", "agent"], publishable: false },
 };
 
 /** Kind-specific data. Kinds not listed carry no data. */
@@ -510,6 +518,17 @@ export const taskDataSchema = z
 /** Any kind's data that carries a name: the key a newer event supersedes by. */
 export const namedDataSchema = z.looseObject({ name: z.string() });
 
+/** Which program a person applied to, and the receipt the program gave back. */
+export const submissionDataSchema = z
+  .object({
+    programId: z
+      .string()
+      .regex(/^[a-z0-9][a-z0-9-]{1,80}$/u, "A /funding program id"),
+    receiptUrl: z.string().url().max(2048).optional(),
+  })
+  .strict();
+export type SubmissionData = z.infer<typeof submissionDataSchema>;
+
 export const EVENT_DATA_SCHEMAS: Partial<Record<EventKind, z.ZodType>> = {
   measure: measureDataSchema,
   check: checkDataSchema,
@@ -521,6 +540,7 @@ export const EVENT_DATA_SCHEMAS: Partial<Record<EventKind, z.ZodType>> = {
   request: requestDataSchema,
   deploy: shipDataSchema.optional(),
   release: shipDataSchema.optional(),
+  submission: submissionDataSchema,
 };
 
 /** What a caller sends. The record assigns the stored id, actor and times. */
