@@ -214,14 +214,22 @@ function isPending(value: z.infer<typeof jsonSchema>): boolean {
     .success;
 }
 
-export function registerSignalTools(server: McpServer): void {
+/** How a stateless caller keeps its place: it passes the cursor back. */
+const STATELESS_WAIT = `Block until something changes for you, or up to ${SIGNAL_LIMITS.waitSeconds} seconds: work handed to you, a person's answer to your request, a project's brief changing, a question for a person, work you wrote coming back. This connection keeps no session: pass the cursor from your last call as since, or you only hear what happens after this call. Each result says how to continue. What is already waiting is in buffalo.inbox.`;
+
+export function registerSignalTools(
+  server: McpServer,
+  stateless = false,
+): void {
   const listener = new Listener(server);
 
   server.registerTool(
     "buffalo.wait",
     {
       title: "Wait for something to happen",
-      description: `Block until something changes for you, or up to ${SIGNAL_LIMITS.waitSeconds} seconds: work handed to you, a person's answer to your request, a project's brief changing, a question for a person, work you wrote coming back. Returns the news and a cursor; each call continues from the last one in this session, so nothing repeats or is skipped. Call it in a loop when you have nothing else to do instead of polling the portfolio. What is already waiting is in buffalo.inbox.`,
+      description: stateless
+        ? STATELESS_WAIT
+        : `Block until something changes for you, or up to ${SIGNAL_LIMITS.waitSeconds} seconds: work handed to you, a person's answer to your request, a project's brief changing, a question for a person, work you wrote coming back. Returns the news and a cursor; each call continues from the last one in this session, so nothing repeats or is skipped. Call it in a loop when you have nothing else to do instead of polling the portfolio. What is already waiting is in buffalo.inbox.`,
       inputSchema: {
         seconds: z
           .number()
@@ -242,6 +250,8 @@ export function registerSignalTools(server: McpServer): void {
           ...signal,
           next: NEXT[signal.kind],
         })),
+        // Stateless: the only memory is the cursor the caller sends back.
+        continueWith: stateless ? { since: read.cursor } : undefined,
       });
     },
   );

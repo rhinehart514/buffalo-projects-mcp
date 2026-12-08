@@ -766,7 +766,7 @@ export const buffaloTools = {
     schema: saveAskInputSchema,
     readOnly: false,
     destructive: false,
-    summary: (result) =>
+    summary: () =>
       `✓ saved a draft ask. Only its owner can see it; they publish it on the Project page.`,
     description: `Save the owner's own words as a private draft ask on one of their Projects: what it needs or offers, who it hopes to reach, and the day it stops (within 90 days). Pass askId to change an ask already saved; a changed ask goes back to a draft. Use only words the Builder gave you. A draft shows to no one: the owner reads it on their Project page and publishes it there, approving its exact words. ${OWNER_RULE}`,
     handler: async (input: z.infer<typeof saveAskInputSchema>) => {

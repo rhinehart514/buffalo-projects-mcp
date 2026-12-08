@@ -11,7 +11,7 @@ import { registerRecipeTools } from "./recipeTools.js";
  * The record's tools beyond the core ones in recordTools.ts, one register
  * function per capability, each in its own file. Add a line per capability.
  */
-const GROUPS: readonly ((server: McpServer) => void)[] = [
+const GROUPS: readonly ((server: McpServer, stateless: boolean) => void)[] = [
   registerAskTools,
   registerFanoutTools,
   registerRecipeTools,
@@ -20,8 +20,12 @@ const GROUPS: readonly ((server: McpServer) => void)[] = [
   registerPipelineTools,
 ];
 
-export function registerRecordToolGroups(server: McpServer): void {
+/** `stateless`: the hosted route, where nothing survives between requests. */
+export function registerRecordToolGroups(
+  server: McpServer,
+  stateless: boolean,
+): void {
   for (const register of GROUPS) {
-    register(server);
+    register(server, stateless);
   }
 }

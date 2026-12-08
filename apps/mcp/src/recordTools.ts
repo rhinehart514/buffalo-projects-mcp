@@ -9,12 +9,16 @@ import {
   runTargetSchema,
   sourceKindSchema,
 } from "@buffalo/schema";
-import { hostedRequestError } from "@buffalo/project-client";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 
 import { content } from "./format.js";
-import { hostedFetch } from "./hosted.js";
+import {
+  BriefMemory,
+  briefVersionInputSchema,
+  call,
+  type Json,
+} from "./briefMemory.js";
 import { registerRecordToolGroups } from "./recordToolGroups.js";
 import { holdForAnswer } from "./signalTools.js";
 
@@ -28,98 +32,6 @@ import { holdForAnswer } from "./signalTools.js";
 const RECORD_RULE =
   "Everything you record is private and attributed to this agent key. You cannot publish, change who owns a project, change its status, or close a loop that needs a person; those wait for the owner. Each project's brief says what it is and what you may touch (Free, Free with undo, Ask first, Never): read it with buffalo.project first and stay inside it. Writes made under an older brief are refused until you read the new one.";
 
-/** The header every write carries: the brief version this session last read. */
-const BRIEF_HEADER = "x-buffalo-brief";
-
-const jsonSchema = z.json();
-type Json = z.infer<typeof jsonSchema>;
-
-async function call(
-  path: string,
-  action: string,
-  init: { method?: string; body?: string; brief?: number } = {},
-): Promise<Json> {
-  const response = await send(path, init);
-  if (!response.ok) {
-    const detail = await response.text().catch(() => "");
-    throw hostedRequestError(response, action, detail || undefined);
-  }
-  return jsonSchema.parse(await response.json());
-}
-
-function send(
-  path: string,
-  init: { method?: string; body?: string; brief?: number },
-): Promise<Response> {
-  const headers: Record<string, string> = {};
-  if (init.body) {
-    headers["content-type"] = "application/json";
-  }
-  if (init.brief !== undefined) {
-    headers[BRIEF_HEADER] = String(init.brief);
-  }
-  const request: RequestInit = { headers };
-  if (init.method) {
-    request.method = init.method;
-  }
-  if (init.body) {
-    request.body = init.body;
-  }
-  return hostedFetch(path, request);
-}
-
-const briefResponseSchema = z.looseObject({
-  version: z.number().int(),
-  markdown: z.string(),
-});
-
-/**
- * The brief versions this session has read, per project. A write goes out
- * under the version read; when the brief moved on, the record refuses it and
- * the agent gets the new brief instead of a silent retry.
- */
-export class BriefMemory {
-  private readonly versions = new Map<string, number>();
-
-  async read(
-    projectId: string,
-  ): Promise<{ version: number; markdown: string }> {
-    const brief = briefResponseSchema.parse(
-      await call(`/api/projects/${projectId}/brief`, "read the brief"),
-    );
-    this.versions.set(projectId, brief.version);
-    return { version: brief.version, markdown: brief.markdown };
-  }
-
-  async write(
-    projectId: string,
-    path: string,
-    action: string,
-    init: { method: string; body: string },
-  ): Promise<Json> {
-    const known =
-      this.versions.get(projectId) ?? (await this.read(projectId)).version;
-    const response = await send(path, { ...init, brief: known });
-    if (response.status === 409) {
-      const detail = await response.text().catch(() => "");
-      if (/brief changed/iu.test(detail)) {
-        const fresh = await this.read(projectId);
-        return {
-          written: false,
-          why: `The brief changed while you worked (v${known} to v${fresh.version}). Nothing was written. Read the brief below, check your work still fits it, then try again.`,
-          briefVersion: fresh.version,
-          brief: fresh.markdown,
-        };
-      }
-      throw hostedRequestError(response, action, detail || undefined);
-    }
-    if (!response.ok) {
-      const detail = await response.text().catch(() => "");
-      throw hostedRequestError(response, action, detail || undefined);
-    }
-    return jsonSchema.parse(await response.json());
-  }
-}
 
 const loopsSchema = z.looseObject({
   openLoops: z.array(z.looseObject({ id: z.string() })).default([]),
@@ -181,22 +93,46 @@ interface RecordTool<Schema extends z.ZodObject<z.ZodRawShape>> {
   readonly handler: (input: z.output<Schema>) => Promise<Json>;
 }
 
+
+const statelessWriteSchema = z.looseObject({
+  projectId: projectIdSchema,
+  briefVersion: briefVersionInputSchema,
+});
+
 function register<Schema extends z.ZodObject<z.ZodRawShape>>(
   server: McpServer,
   tool: RecordTool<Schema>,
+  briefs: BriefMemory,
+  stateless: boolean,
 ): void {
+  // A stateless write names its brief version; reads and project-less tools don't.
+  const carriesBrief =
+    stateless && !tool.readOnly && "projectId" in tool.schema.shape;
   server.registerTool(
     tool.name,
     {
       title: tool.title,
       description: tool.description,
-      inputSchema: tool.schema.shape,
+      inputSchema: carriesBrief
+        ? { ...tool.schema.shape, briefVersion: briefVersionInputSchema }
+        : tool.schema.shape,
       annotations: tool.readOnly
         ? { readOnlyHint: true }
         : { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
     },
-    async (rawInput) =>
-      content(await tool.handler(tool.schema.parse(rawInput))),
+    async (rawInput) => {
+      if (!carriesBrief) {
+        return content(await tool.handler(tool.schema.parse(rawInput)));
+      }
+      const { projectId, briefVersion, ...rest } =
+        statelessWriteSchema.parse(rawInput);
+      if (briefVersion !== undefined) {
+        briefs.remember(projectId, briefVersion);
+      }
+      return content(
+        await tool.handler(tool.schema.parse({ ...rest, projectId })),
+      );
+    },
   );
 }
 
@@ -222,9 +158,15 @@ export function projectRecordEnabled(
   return env["BUFFALO_PROJECT_RECORD"] === "1";
 }
 
-export function registerRecordTools(server: McpServer): void {
-  const briefs = new BriefMemory();
-  register(server, {
+export function registerRecordTools(
+  server: McpServer,
+  stateless = false,
+): void {
+  const briefs = new BriefMemory(stateless);
+  const add = <Schema extends z.ZodObject<z.ZodRawShape>>(
+    tool: RecordTool<Schema>,
+  ): void => register(server, tool, briefs, stateless);
+  add({
     name: "buffalo.portfolio",
     title: "Read the portfolio",
     readOnly: true,
@@ -232,7 +174,7 @@ export function registerRecordTools(server: McpServer): void {
     schema: z.object({}).strict(),
     handler: () => call("/api/projects", "read the portfolio"),
   });
-  register(server, {
+  add({
     name: "buffalo.project",
     title: "Read one project's brief",
     readOnly: true,
@@ -247,7 +189,7 @@ export function registerRecordTools(server: McpServer): void {
       return { briefVersion: brief.version, brief: brief.markdown, record };
     },
   });
-  register(server, {
+  add({
     name: "buffalo.record",
     title: "Record events on a project",
     readOnly: false,
@@ -269,7 +211,7 @@ export function registerRecordTools(server: McpServer): void {
         },
       ),
   });
-  register(server, {
+  add({
     name: "buffalo.loop",
     title: "Claim, release or close a loop",
     readOnly: false,
@@ -292,7 +234,7 @@ export function registerRecordTools(server: McpServer): void {
         },
       ),
   });
-  register(server, {
+  add({
     name: "buffalo.attach",
     title: "Attach a source to a project",
     readOnly: false,
@@ -316,7 +258,7 @@ export function registerRecordTools(server: McpServer): void {
         },
       ),
   });
-  register(server, {
+  add({
     name: "buffalo.update",
     title: "Rename a project",
     readOnly: false,
@@ -340,7 +282,7 @@ export function registerRecordTools(server: McpServer): void {
         },
       ),
   });
-  register(server, {
+  add({
     name: "buffalo.inbox",
     title: "Read what was handed to you",
     readOnly: true,
@@ -348,7 +290,7 @@ export function registerRecordTools(server: McpServer): void {
     schema: z.object({}).strict(),
     handler: () => call("/api/projects/inbox", "read the inbox"),
   });
-  register(server, {
+  add({
     name: "buffalo.hand",
     title: "Hand an open item to someone",
     readOnly: false,
@@ -371,7 +313,7 @@ export function registerRecordTools(server: McpServer): void {
         },
       ),
   });
-  register(server, {
+  add({
     name: "buffalo.run",
     title: "Run a skill across projects",
     readOnly: false,
@@ -396,7 +338,7 @@ export function registerRecordTools(server: McpServer): void {
         body: JSON.stringify(input),
       }),
   });
-  register(server, {
+  add({
     name: "buffalo.runs",
     title: "Read recent skill runs",
     readOnly: true,
@@ -404,7 +346,7 @@ export function registerRecordTools(server: McpServer): void {
     schema: z.object({}).strict(),
     handler: () => call("/api/projects/runs", "read the runs"),
   });
-  register(server, {
+  add({
     name: "buffalo.propose",
     title: "Propose a line for a project's brief",
     readOnly: false,
@@ -433,7 +375,7 @@ export function registerRecordTools(server: McpServer): void {
         },
       ),
   });
-  register(server, {
+  add({
     name: "buffalo.ask",
     title: "Ask a person before crossing a boundary",
     readOnly: false,
@@ -517,7 +459,7 @@ export function registerRecordTools(server: McpServer): void {
         : result;
     },
   });
-  register(server, {
+  add({
     name: "buffalo.skills",
     title: "Say what this agent can do",
     readOnly: false,
@@ -529,5 +471,5 @@ export function registerRecordTools(server: McpServer): void {
         body: JSON.stringify({ skills }),
       }),
   });
-  registerRecordToolGroups(server);
+  registerRecordToolGroups(server, stateless);
 }

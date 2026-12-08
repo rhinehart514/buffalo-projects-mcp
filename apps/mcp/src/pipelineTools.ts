@@ -4,7 +4,7 @@ import { z } from "zod";
 
 import { content } from "./format.js";
 import { hostedFetch } from "./hosted.js";
-import { BriefMemory } from "./recordTools.js";
+import { BriefMemory, briefVersionInputSchema } from "./briefMemory.js";
 
 /**
  * Pipelines for agents: one piece of work passed along a chain of hands,
@@ -66,8 +66,11 @@ async function read(path: string, action: string): Promise<Json> {
   return jsonSchema.parse(await response.json());
 }
 
-export function registerPipelineTools(server: McpServer): void {
-  const briefs = new BriefMemory();
+export function registerPipelineTools(
+  server: McpServer,
+  stateless = false,
+): void {
+  const briefs = new BriefMemory(stateless);
   server.registerTool(
     "buffalo.pipeline_start",
     {
@@ -81,6 +84,7 @@ export function registerPipelineTools(server: McpServer): void {
         loopId: idSchema.optional(),
         hops: z.array(hopInputSchema).min(2).max(8),
         clientId: z.string().trim().min(1).max(200).optional(),
+        briefVersion: briefVersionInputSchema,
       },
       annotations: {
         readOnlyHint: false,
@@ -88,8 +92,11 @@ export function registerPipelineTools(server: McpServer): void {
         idempotentHint: true,
       },
     },
-    async ({ projectId, hops, ...rest }) =>
-      content(
+    async ({ projectId, hops, briefVersion, ...rest }) => {
+      if (briefVersion !== undefined) {
+        briefs.remember(projectId, briefVersion);
+      }
+      return content(
         await briefs.write(
           projectId,
           `${project(projectId)}/pipelines`,
@@ -107,7 +114,8 @@ export function registerPipelineTools(server: McpServer): void {
             }),
           },
         ),
-      ),
+      );
+    },
   );
   server.registerTool(
     "buffalo.pipeline",
