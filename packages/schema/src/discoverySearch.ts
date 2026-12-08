@@ -1,5 +1,20 @@
 import { z } from "zod";
 
+/**
+ * A page size that caps instead of rejecting. Agents often ask for more than a
+ * tool allows (limit 100 on a 50 tool); a protocol error costs them a retry,
+ * so a larger number returns the maximum and the result reports the limit used.
+ */
+export function cappedLimit(max: number, fallback: number) {
+  return z
+    .number()
+    .int()
+    .min(1)
+    .transform((value) => Math.min(value, max))
+    .default(fallback)
+    .describe(`Results per page, default ${fallback}, at most ${max}; a larger number returns ${max}.`);
+}
+
 export const OPPORTUNITY_KINDS = [
   "job",
   "internship",
@@ -109,10 +124,24 @@ export const searchJobsMcpInputSchema = z
       .describe(
         'Only openings from this employer or job board, such as "M&T Bank" or "Delaware North" (matches the posting\'s employer or the organization whose board listed it).',
       ),
-    opportunityKind: z.enum(OPPORTUNITY_KINDS).optional(),
-    sector: z.enum(SECTORS).optional(),
-    workMode: z.enum(WORK_MODES).optional(),
-    sourceTier: z.enum(SOURCE_TIERS).optional(),
+    opportunityKind: z
+      .enum(OPPORTUNITY_KINDS)
+      .optional()
+      .describe("Only this kind of opening, such as internship or civil_service_exam."),
+    sector: z
+      .enum(SECTORS)
+      .optional()
+      .describe("Only this employer sector."),
+    workMode: z
+      .enum(WORK_MODES)
+      .optional()
+      .describe("Only onsite, hybrid, or remote openings."),
+    sourceTier: z
+      .enum(SOURCE_TIERS)
+      .optional()
+      .describe(
+        'Only openings from this kind of source; "canonical-employer" is the employer\'s own careers site.',
+      ),
     minPay: z
       .number()
       .min(0)
@@ -200,18 +229,48 @@ export const searchJobsMcpInputSchema = z
       .describe(
         '"newest" lists openings most recently added to Buffalo Projects first (firstSeenAt, then postedAt). "builder-fit" lists openings most relevant to people building projects, companies, or technology first (a classification, attributes.builderFit from 0 to 1; unknown fit last).',
       ),
-    cursor: z.string().min(1).max(512).optional(),
-    limit: z
-      .number()
-      .int()
+    cursor: z
+      .string()
       .min(1)
-      .max(JOB_SEARCH_MAX_LIMIT)
-      .default(JOB_SEARCH_DEFAULT_LIMIT),
+      .max(512)
+      .optional()
+      .describe("pagination.nextCursor from the previous page, to continue the same search."),
+    limit: cappedLimit(JOB_SEARCH_MAX_LIMIT, JOB_SEARCH_DEFAULT_LIMIT),
+    detail: z
+      .enum(["summary", "full"])
+      .default("summary")
+      .describe(
+        '"summary" (default) leaves out each job\'s facts (the posting quotes behind experience, licenses, skills, benefits), which make long lists too big for some clients; title, employer, pay, attributes, source and links stay. "full" includes them, as get_job does for one job.',
+      ),
   })
   .strict();
 
 export const EVENT_SEARCH_DEFAULT_LIMIT = 10;
 export const EVENT_SEARCH_MAX_LIMIT = 50;
+
+/**
+ * What an event is for, as classified from its own listing. The first five
+ * are the builder categories; the rest are the public calendar.
+ */
+export const BUILDER_EVENT_CATEGORIES = [
+  "startups",
+  "small-business",
+  "technology",
+  "making",
+  "careers",
+] as const;
+
+export const EVENT_CATEGORIES = [
+  ...BUILDER_EVENT_CATEGORIES,
+  "music",
+  "arts-culture",
+  "family",
+  "festivals",
+  "food-drink",
+  "sports-outdoors",
+  "community",
+  "talks-learning",
+] as const;
 
 const isoDate = z.iso.date();
 
@@ -238,13 +297,28 @@ export const searchEventsMcpInputSchema = z
       .max(80)
       .optional()
       .describe("Event type text, such as meetup, workshop, or hackathon."),
-    offset: z.number().int().min(0).max(1000).default(0),
-    limit: z
+    category: z
+      .array(z.enum(EVENT_CATEGORIES))
+      .min(1)
+      .max(EVENT_CATEGORIES.length)
+      .optional()
+      .describe(
+        'What the event is for, classified from its listing; any listed category matches. For founders, developers and makers use ["startups", "technology", "making"]. One call with categories replaces searching word by word.',
+      ),
+    offset: z
       .number()
       .int()
-      .min(1)
-      .max(EVENT_SEARCH_MAX_LIMIT)
-      .default(EVENT_SEARCH_DEFAULT_LIMIT),
+      .min(0)
+      .max(1000)
+      .default(0)
+      .describe("pagination.nextOffset from the previous page."),
+    limit: cappedLimit(EVENT_SEARCH_MAX_LIMIT, EVENT_SEARCH_DEFAULT_LIMIT),
+    detail: z
+      .enum(["summary", "full"])
+      .default("summary")
+      .describe(
+        '"summary" (default) gives each event\'s name, dates, host, venue, place, category, cost, a short description and links. "full" adds the full description, every occurrence date, images and record ids, as get_event does for one event.',
+      ),
   })
   .strict()
   .refine((input) => !input.from || !input.to || input.from <= input.to, {
