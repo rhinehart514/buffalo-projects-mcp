@@ -178,7 +178,7 @@ export function registerRecordTools(
     name: "buffalo.project",
     title: "Read one project's brief",
     readOnly: true,
-    description: `One project's brief first: what it is, what you may touch (Free, Free with undo, Ask first, Never) and what's left before its next stage, with its version. Then its state, sources, open loops (with ids you can claim) and latest events. Read it before working on a project; your writes carry this version. ${RECORD_RULE}`,
+    description: `One project's brief first: what it is, what you may touch (Free, Free with undo, Ask first, Never) and what's left before its next stage, with its version. Then its state, sources, open loops (with ids you can claim), latest events, and joinAsks: people who asked to work on it, whom only a person on the project adds, on the site. Read it before working on a project; your writes carry this version. ${RECORD_RULE}`,
     schema: z.object({ projectId: projectIdSchema }).strict(),
     handler: async ({ projectId }) => {
       const brief = await briefs.read(projectId);

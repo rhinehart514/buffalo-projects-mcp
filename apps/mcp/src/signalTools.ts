@@ -73,6 +73,10 @@ const NEXT: Readonly<Record<RecordSignal["kind"], string>> = {
     "An owner changed this project's brief: read buffalo.project before writing again.",
   question: "A question waits for a person.",
   "came-back": "Work you wrote was finished or dropped.",
+  "join-asked":
+    "Someone asked to work on this project: only an owner, in person, says yes.",
+  joined:
+    "Someone new is on this project: they can be handed work and read its brief.",
 };
 
 /**

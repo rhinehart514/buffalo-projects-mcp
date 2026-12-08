@@ -22,6 +22,10 @@ export const signalKindSchema = z.enum([
   "question",
   /** Work you wrote was finished or dropped by someone else. */
   "came-back",
+  /** Someone sent a project's link asks to work on it: an owner answers. */
+  "join-asked",
+  /** A person is now on a project with you, or you are on theirs. */
+  "joined",
 ]);
 export type SignalKind = z.infer<typeof signalKindSchema>;
 
