@@ -8,6 +8,9 @@ export type HostedFailureKind =
   | "firewall"
   | "unauthorized"
   | "rate_limited"
+  | "not_found"
+  | "invalid"
+  | "conflict"
   | "server"
   | "unknown";
 
@@ -54,7 +57,28 @@ export function hostedRequestError(
     return new HostedRequestError(
       "unauthorized",
       status,
-      `Buffalo rejected the API key (HTTP ${status}) while trying to ${action}. The bp_ token is missing, invalid, or expired — mint a fresh key at /app/settings and set BUFFALO_TOKEN.${suffix}`,
+      `Buffalo rejected the key (HTTP 401) while trying to ${action}: it is missing, revoked or expired. Sign in again (reconnect from your agent app, or run \`buffalo login\`), or make a new agent key at /app/settings#agents.${suffix}`,
+    );
+  }
+  if (status === 404) {
+    return new HostedRequestError(
+      "not_found",
+      status,
+      `Buffalo found nothing (HTTP 404) while trying to ${action}: the id is wrong, or this key can't reach it. List the ids this key can reach (buffalo.portfolio over MCP, \`buffalo context\` in the CLI) and try again.${suffix}`,
+    );
+  }
+  if (status === 400 || status === 422) {
+    return new HostedRequestError(
+      "invalid",
+      status,
+      `Buffalo couldn't accept this (HTTP ${status}) while trying to ${action}. Fix what the server names below and send it again.${suffix}`,
+    );
+  }
+  if (status === 409) {
+    return new HostedRequestError(
+      "conflict",
+      status,
+      `Buffalo turned this away as a conflict (HTTP 409) while trying to ${action}: something changed since you read it, or it is busy. Read it again, then retry with the same clientId.${suffix}`,
     );
   }
   if (status === 429) {

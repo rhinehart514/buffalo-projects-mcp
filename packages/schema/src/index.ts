@@ -243,109 +243,9 @@ export const projectJsonSchema = z.toJSONSchema(projectSchema, {
   unrepresentable: "any",
 });
 
-// Vouches start pending with only a token and builder. Voucher-supplied fields
-// stay null until redemption; submitted statements must be non-empty.
-export const vouchSchema = z.object({
-  id: z.string().min(1),
-  builderId: z.string().min(1),
-  /** Optional project this vouch is specifically for. */
-  projectId: z.string().optional(),
-  /** Opaque redemption token; the voucher fills the vouch via this. */
-  token: z.string().min(1),
-  // Voucher-supplied fields: null while pending, non-empty once redeemed.
-  authorName: z.string().min(1).nullable(),
-  authorRole: z.string().min(1).nullable(),
-  text: z.string().min(1).nullable(),
-  /** How the voucher knows the builder (Classmate, Mentor, Client, …). */
-  relationship: z.string().min(1).nullable().optional(),
-  /** What the builder actually contributed or built (≤ 200 chars). */
-  contribution: z.string().min(1).nullable().optional(),
-  /** Why it mattered / what changed because of their work (≤ 300 chars). */
-  outcome: z.string().min(1).nullable().optional(),
-  createdAt: z.coerce.date(),
-  /** Set once the vouch is redeemed; null while pending. */
-  completedAt: z.coerce.date().nullable(),
-  /** Owners may hide an attestation from their public profile. */
-  visible: z.boolean().optional(),
-  /**
-   * Who hid it. Only the owner can show what the owner hid; a vouch hidden
-   * without this field was hidden by moderation.
-   */
-  hiddenBy: z.enum(["owner", "moderation"]).optional(),
-});
-
-export const VOUCH_SUBMISSION_LIMITS = {
-  authorName: 100,
-  authorRole: 100,
-  relationship: 100,
-  contribution: 200,
-  outcome: 300,
-  text: 600,
-} as const;
-
 export function isString(value: unknown): value is string {
   return typeof value === "string";
 }
-
-interface VouchSubmissionOutput {
-  authorName: string;
-  authorRole: string | null;
-  relationship: string;
-  contribution: string;
-  outcome?: string;
-  text: string;
-}
-
-function optionalBlankTrimmedString(max: number) {
-  return z.preprocess(
-    (value) =>
-      value === null || (isString(value) && value.trim().length === 0)
-        ? undefined
-        : value,
-    z.string().trim().min(1).max(max).optional(),
-  );
-}
-
-/** The one bounded witness-submission shape accepted by public and service writers. */
-export const vouchSubmissionSchema = z
-  .object({
-    authorName: z
-      .string()
-      .trim()
-      .min(1)
-      .max(VOUCH_SUBMISSION_LIMITS.authorName),
-    authorRole: optionalBlankTrimmedString(VOUCH_SUBMISSION_LIMITS.authorRole),
-    relationship: z
-      .string()
-      .trim()
-      .min(1)
-      .max(VOUCH_SUBMISSION_LIMITS.relationship),
-    contribution: z
-      .string()
-      .trim()
-      .min(1)
-      .max(VOUCH_SUBMISSION_LIMITS.contribution),
-    outcome: optionalBlankTrimmedString(VOUCH_SUBMISSION_LIMITS.outcome),
-    text: optionalBlankTrimmedString(VOUCH_SUBMISSION_LIMITS.text),
-  })
-  .strict()
-  .transform((submission) => {
-    const result: VouchSubmissionOutput = {
-      authorName: submission.authorName,
-      authorRole: submission.authorRole ?? null,
-      relationship: submission.relationship,
-      contribution: submission.contribution,
-      text:
-        submission.text ??
-        [submission.contribution, submission.outcome]
-          .filter((value): value is string => Boolean(value))
-          .join("\n\n"),
-    };
-    if (submission.outcome) {
-      result.outcome = submission.outcome;
-    }
-    return result;
-  });
 
 export type ProjectCategory = z.infer<typeof projectCategorySchema>;
 export type ProjectPrivacy = z.infer<typeof projectPrivacySchema>;
@@ -360,10 +260,7 @@ export type ProjectEvidence = z.infer<typeof projectEvidenceSchema>;
 export type ProjectMilestone = z.infer<typeof projectMilestoneSchema>;
 export type EvidenceBindings = z.infer<typeof evidenceBindingsSchema>;
 export type Project = z.infer<typeof projectSchema>;
-export type Vouch = z.infer<typeof vouchSchema>;
-export type VouchSubmission = z.output<typeof vouchSubmissionSchema>;
 
-export * from "./asks";
 export * from "./building";
 export * from "./projectModel";
 export * from "./agentDelegation";
@@ -392,7 +289,6 @@ export * from "./discoverySearch";
 
 export * from "./projectRecord";
 export * from "./recordBriefText";
-export * from "./recordProof";
 export * from "./recordPipelines";
 export * from "./recordRecipes";
 export * from "./recordSignals";

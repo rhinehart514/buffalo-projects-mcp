@@ -10,19 +10,30 @@ import {
 } from "@buffalo/schema";
 import { readCliSession, updateCliSession } from "./cliSession.js";
 import { execFile } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import type { CliOptions } from "./cliOptions.js";
 import {
-  CliActionError,
+  hostedActionError,
   notConnectedError,
   ok,
   printJson,
+  printJsonOr,
   printUsageError,
 } from "./cliOutput.js";
-import { connect, cwdPath, projectIdFor, readState } from "./cliWorkspace.js";
+import {
+  connect,
+  cwdPath,
+  folderProject,
+  projectIdFor,
+  readState,
+  rememberProject,
+  whichProjectError,
+} from "./cliWorkspace.js";
+import { recordBriefCommand } from "./recordBrief.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -51,12 +62,65 @@ export function recordEvents(
   });
 }
 
-const timelineSchema = recordEventSchema.pick({}).strip().extend({
-  events: recordEventSchema
-    .pick({ id: true, kind: true, title: true, body: true, at: true })
-    .strip()
-    .array(),
-});
+/** `buffalo log`: a note on the project's timeline. */
+export async function logWork(
+  title: string,
+  options: CliOptions,
+): Promise<number> {
+  const trimmed = title.trim();
+  if (!trimmed) {
+    printUsageError(
+      options,
+      'Missing note. Try: buffalo log "shipped the onboarding flow".',
+    );
+    return 1;
+  }
+
+  const session = await connect(options);
+  if (!session) {
+    throw notConnectedError();
+  }
+  const projectId = await projectIdFor(options);
+  if (!projectId) {
+    throw await whichProjectError(session);
+  }
+
+  const response = await recordEvents(session, projectId, [
+    {
+      clientId: `cli:${randomUUID()}`,
+      kind: "note",
+      title: trimmed.slice(0, RECORD_LIMITS.title),
+      body: options.note?.slice(0, RECORD_LIMITS.body),
+    },
+  ]);
+
+  if (!response.ok) {
+    const detail = await response.text().catch(() => "");
+    throw hostedActionError(
+      response,
+      "note this on the project",
+      session.baseUrl,
+      detail || undefined,
+    );
+  }
+
+  printJsonOr(
+    options,
+    { ok: true, logged: { title: trimmed, note: options.note, projectId } },
+    () => ok("noted on the project", [trimmed]),
+  );
+  return 0;
+}
+
+const timelineSchema = recordEventSchema
+  .pick({})
+  .strip()
+  .extend({
+    events: recordEventSchema
+      .pick({ id: true, kind: true, title: true, body: true, at: true })
+      .strip()
+      .array(),
+  });
 type TimelineEvent = ReturnType<typeof timelineSchema.parse>["events"][number];
 
 /** The project's timeline, newest first; null on any failure. */
@@ -75,13 +139,6 @@ async function readEvents(
   } catch {
     return null;
   }
-}
-
-function noProjectError(): CliActionError {
-  return new CliActionError({
-    error: "Which project? This folder isn't connected to one.",
-    next: "Pass --project <id> (the id in the project's address on Buffalo Projects).",
-  });
 }
 
 /** Relative-time label kept short for terminal + context lines. */
@@ -139,7 +196,7 @@ export async function contextCommand(options: CliOptions): Promise<number> {
     lines.push("", "## Projects");
     for (const project of projects.slice(0, 8)) {
       lines.push(
-        `- ${project.name}${project.id === projectId ? " (this folder)" : ""}${project.line ? `: ${project.line}` : ""}`,
+        `- ${project.name} [${project.id}]${project.id === projectId ? " (this folder)" : ""}${project.line ? `: ${project.line}` : ""}`,
       );
     }
   }
@@ -152,6 +209,12 @@ export async function contextCommand(options: CliOptions): Promise<number> {
   }
   if (!projects.length && !recent.length) {
     lines.push("", "(Nothing recorded yet: this is a fresh record.)");
+  }
+  if (projects.length && !projectId) {
+    lines.push(
+      "",
+      "This folder isn't linked to a project: `buffalo setup --project <id>` links it and writes .buffalo/context.md.",
+    );
   }
   console.log(lines.join("\n"));
   return 0;
@@ -174,7 +237,7 @@ export async function recallCommand(
   }
   const projectId = await projectIdFor(options);
   if (!projectId) {
-    throw noProjectError();
+    throw await whichProjectError(session);
   }
 
   const all = (await readEvents(session, projectId, 200)) ?? [];
@@ -416,7 +479,14 @@ async function installGitHook(): Promise<boolean> {
   }
 }
 
-async function installHooks(options: CliOptions): Promise<number> {
+interface HooksWritten {
+  settings: string;
+  gitHook: boolean;
+  brief: boolean;
+}
+
+/** Merge the hooks into Claude Code's settings; null when they can't be read safely. */
+async function writeHooks(options: CliOptions): Promise<HooksWritten | null> {
   const path = claudeSettingsPath(options.global);
   let settings: HookSettings = {};
   try {
@@ -427,7 +497,7 @@ async function installHooks(options: CliOptions): Promise<number> {
       console.error(
         `Could not read Claude settings at ${path}; no changes were made.`,
       );
-      return 1;
+      return null;
     }
   }
 
@@ -445,7 +515,9 @@ async function installHooks(options: CliOptions): Promise<number> {
   };
   ensure("SessionStart", HOOK_SESSION_START);
   ensure("Stop", HOOK_STOP);
-  const projectLinked = Boolean(options.project ?? (await readState())?.projectId);
+  const projectLinked = Boolean(
+    options.project ?? (await readState())?.projectId,
+  );
   if (projectLinked) {
     ensure("SessionStart", HOOK_BRIEF, 10);
   }
@@ -453,29 +525,122 @@ async function installHooks(options: CliOptions): Promise<number> {
   await mkdir(dirname(path), { recursive: true });
   await writeFile(path, `${JSON.stringify(settings, null, 2)}\n`, "utf8");
 
-  const gitInstalled = options.git ? await installGitHook() : false;
+  const gitHook = options.git ? await installGitHook() : false;
+  return { settings: path, gitHook, brief: projectLinked };
+}
 
+function hookLines(written: HooksWritten): string[] {
+  return [
+    `Claude Code settings: ${written.settings}`,
+    "SessionStart → your record is injected as memory",
+    ...(written.brief
+      ? [
+          "SessionStart → the project's brief is rewritten to .buffalo/context.md",
+        ]
+      : [
+          "Brief hook skipped: this folder isn't linked to a project (run `buffalo setup`)",
+        ]),
+    "Stop → this session's commits join the project's timeline",
+    ...(written.gitHook
+      ? ["git post-commit → commits log on every commit"]
+      : []),
+  ];
+}
+
+async function installHooks(options: CliOptions): Promise<number> {
+  if (options.project) {
+    await rememberProject(options.project);
+  }
+  const written = await writeHooks(options);
+  if (!written) {
+    return 1;
+  }
   if (options.json) {
-    printJson({
-      ok: true,
-      settings: path,
-      gitHook: gitInstalled,
-      brief: projectLinked,
-    });
+    printJson({ ok: true, ...written });
     return 0;
   }
   ok("Buffalo self-loop hooks installed", [
-    `Claude Code settings: ${path}`,
-    "SessionStart → your record is injected as memory",
-    ...(projectLinked
-      ? [
-          "SessionStart → the project's brief is written to .buffalo/context.md (add `@.buffalo/context.md` to CLAUDE.md)",
-        ]
-      : [
-          "Brief hook skipped: no project in .buffalo/state.json (reinstall with --project <id>)",
-        ]),
-    "Stop → this session's commits join the project's timeline",
-    ...(gitInstalled ? ["git post-commit → commits log on every commit"] : []),
+    ...hookLines(written),
+    "Restart your Claude Code session to activate.",
+  ]);
+  return 0;
+}
+
+const CONTEXT_IMPORT = "@.buffalo/context.md";
+
+/** Claude Code reads CLAUDE.md, and an @ line pulls the brief in with it. */
+async function importBriefInClaudeMd(): Promise<
+  "added" | "present" | "created"
+> {
+  const path = cwdPath("CLAUDE.md");
+  let existing: string | null = null;
+  try {
+    existing = await readFile(path, "utf8");
+  } catch {
+    existing = null;
+  }
+  if (existing?.split("\n").some((line) => line.trim() === CONTEXT_IMPORT)) {
+    return "present";
+  }
+  await writeFile(
+    path,
+    existing
+      ? `${existing.replace(/\n*$/u, "")}\n\n${CONTEXT_IMPORT}\n`
+      : `${CONTEXT_IMPORT}\n`,
+    "utf8",
+  );
+  return existing === null ? "created" : "added";
+}
+
+/**
+ * `buffalo setup`: everything an agent in this folder needs, in one command.
+ * Links the folder to its project (from --project, .buffalo/state.json or the
+ * repo's origin on the record), writes the brief to .buffalo/context.md,
+ * imports it from CLAUDE.md, and adds the Claude Code hooks that keep both
+ * current.
+ */
+export async function setupCommand(options: CliOptions): Promise<number> {
+  const session = await connect(options);
+  if (!session) {
+    throw notConnectedError();
+  }
+  const found = await folderProject(session, options);
+  if (!found) {
+    throw await whichProjectError(session);
+  }
+  await rememberProject(found.projectId);
+  await recordBriefCommand(
+    [],
+    { ...options, json: false, quiet: true, dryRun: false },
+    session,
+    found.projectId,
+  );
+  const claudeMd = await importBriefInClaudeMd();
+  const written = await writeHooks({ ...options, project: found.projectId });
+  if (!written) {
+    return 1;
+  }
+  if (options.json) {
+    printJson({
+      ok: true,
+      projectId: found.projectId,
+      linkedFrom: found.from,
+      context: ".buffalo/context.md",
+      claudeMd,
+      ...written,
+    });
+    return 0;
+  }
+  ok(`This folder is set up for project ${found.projectId}`, [
+    found.from === "git-remote"
+      ? "Linked by this repo's origin; saved in .buffalo/state.json"
+      : "Linked in .buffalo/state.json",
+    "Wrote .buffalo/context.md: the brief, what agents may touch, what's left to the next stage",
+    claudeMd === "present"
+      ? "CLAUDE.md already imports it"
+      : `CLAUDE.md ${claudeMd === "created" ? "created" : "now"} imports it (${CONTEXT_IMPORT})`,
+    ...hookLines(written),
+    "Other agents (Codex, Cursor): point them at .buffalo/context.md.",
     "Restart your Claude Code session to activate.",
   ]);
   return 0;

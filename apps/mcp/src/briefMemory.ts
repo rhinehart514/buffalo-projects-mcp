@@ -128,3 +128,19 @@ export const briefVersionInputSchema = z
   .describe(
     "The briefVersion buffalo.project returned for this project. This connection keeps no session, so a write without it is refused.",
   );
+
+const recordIdSchema = z
+  .string()
+  .min(1)
+  .max(128)
+  .regex(/^[A-Za-z0-9_-]+$/u);
+
+/** A project id, described so an agent knows where to get one. */
+export const projectIdInputSchema = recordIdSchema.describe(
+  "The project's id: projects[].project.id from buffalo.portfolio.",
+);
+
+/** An open item's id, described so an agent knows where to get one. */
+export const loopIdInputSchema = recordIdSchema.describe(
+  "An open item's id: from buffalo.project (record.openLoops[].id) or buffalo.inbox.",
+);

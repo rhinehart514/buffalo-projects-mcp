@@ -14,13 +14,23 @@ import { buffaloTools } from "./tools.js";
 
 // Server-level instructions: surfaced to the connecting agent on initialize.
 // Reads are ambient context; writes require the Builder's approval.
-const SERVER_INSTRUCTIONS = [
-  "Buffalo Projects keeps this Builder's projects and what happens on them.",
-  "",
-  "Local tools (buffalo.scan_repo, buffalo.find_projects) read only roots the Builder approved. Show their preview before calling buffalo.add_projects, and add only the candidates the Builder picks.",
-  "",
-  "Never fabricate work, and ask before any hosted write.",
-].join("\n");
+function serverInstructions(
+  localTools: boolean,
+  projectRecord: boolean,
+): string {
+  return [
+    "Buffalo Projects keeps this Builder's projects and what happens on them.",
+    "",
+    projectRecord
+      ? "Start with buffalo.portfolio (every project you can reach, with the projectId the other tools take), then buffalo.project before working on one: its brief says what you may touch."
+      : "Start with buffalo.auth_status to see whether you are connected, then buffalo.list_projects.",
+    localTools
+      ? "Local tools (buffalo.scan_repo, buffalo.find_projects) read only roots the Builder approved. Show their preview before calling buffalo.add_projects, and add only the candidates the Builder picks."
+      : "Show buffalo.preview_project_writes before calling buffalo.add_projects, and add only the projects the Builder picks.",
+    "",
+    "Never fabricate work, and ask before any hosted write.",
+  ].join("\n");
+}
 
 export function createBuffaloMcpServer(
   options: {
@@ -32,12 +42,13 @@ export function createBuffaloMcpServer(
   } = {},
 ): McpServer {
   const localTools = options.localTools ?? true;
+  const projectRecord = options.projectRecord ?? projectRecordEnabled();
   const server = new McpServer(
     {
       name: "buffalo-projects-mcp",
       version: "0.1.0",
     },
-    { instructions: SERVER_INSTRUCTIONS },
+    { instructions: serverInstructions(localTools, projectRecord) },
   );
 
   for (const registration of Object.values(buffaloTools)) {
@@ -46,7 +57,7 @@ export function createBuffaloMcpServer(
     }
   }
 
-  if (options.projectRecord ?? projectRecordEnabled()) {
+  if (projectRecord) {
     registerRecordTools(server, options.stateless ?? false);
   }
 

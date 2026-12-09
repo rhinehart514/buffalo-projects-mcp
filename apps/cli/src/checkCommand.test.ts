@@ -32,7 +32,13 @@ function site(overrides: Partial<SiteProbe> = {}): SiteProbe {
   };
 }
 
-const repo = { isRepo: true, remote: null, commits: 4, lastCommitAt: null, shipped: [] };
+const repo = {
+  isRepo: true,
+  remote: null,
+  commits: 4,
+  lastCommitAt: null,
+  shipped: [],
+};
 
 describe("analyzeHtml", () => {
   it("finds checkout links and visible prices, ignoring script text", () => {
@@ -84,22 +90,33 @@ describe("decideStage", () => {
     const checkout = site({
       page: { ...site().page!, checkoutLinks: ["https://buy.stripe.com/x"] },
     });
-    expect(decideStage({ commits: 0, site: checkout }).stage).toBe("price-live");
+    expect(decideStage({ commits: 0, site: checkout }).stage).toBe(
+      "price-live",
+    );
   });
 
   it("falls back to building or quiet when the site is down or missing", () => {
-    expect(decideStage({ commits: 2, site: site({ status: 503 }) }).stage).toBe("building");
+    expect(decideStage({ commits: 2, site: site({ status: 503 }) }).stage).toBe(
+      "building",
+    );
     expect(decideStage({ commits: 0, site: null }).stage).toBe("quiet");
   });
 });
 
 describe("findings and next step", () => {
   it("puts a broken site first and makes fixing it the next step", () => {
-    const down = site({ status: null, error: "ENOTFOUND", page: null, tlsDaysLeft: 5 });
+    const down = site({
+      status: null,
+      error: "ENOTFOUND",
+      page: null,
+      tlsDaysLeft: 5,
+    });
     const findings = findingsFor({ repo, site: down, days: 7 });
     expect(findings[0]?.level).toBe("fix");
     const next = nextStepFor({ stage: "building", site: down, findings, repo });
-    expect(next).toMatch(/^Fix this first: https:\/\/example\.org didn't answer/);
+    expect(next).toMatch(
+      /^Fix this first: https:\/\/example\.org didn't answer/,
+    );
   });
 
   it("points a live, priced page at a checkout link", () => {
@@ -108,26 +125,48 @@ describe("findings and next step", () => {
     expect(findings.map((f) => f.text)).toContain(
       "price shown ($19) but no checkout link found in the HTML",
     );
-    expect(nextStepFor({ stage: "live", site: priced, findings, repo })).toMatch(/add a checkout next to the price/);
+    expect(
+      nextStepFor({ stage: "live", site: priced, findings, repo }),
+    ).toMatch(/add a checkout next to the price/);
   });
 
   it("flags a quiet repo", () => {
-    const findings = findingsFor({ repo: { ...repo, commits: 0 }, site: site(), days: 14 });
-    expect(findings.map((f) => f.text)).toContain("no commits in the last 14 days");
+    const findings = findingsFor({
+      repo: { ...repo, commits: 0 },
+      site: site(),
+      days: 14,
+    });
+    expect(findings.map((f) => f.text)).toContain(
+      "no commits in the last 14 days",
+    );
   });
 });
 
 describe("labeledReadmeUrl", () => {
   it("takes only a URL the author labeled as the project's address", () => {
-    expect(labeledReadmeUrl("Inspired by https://www.monarch.com and https://figma.com/x")).toBeNull();
-    expect(labeledReadmeUrl("# App\n\nLive: https://myguestmap.com.\n")).toBe("https://myguestmap.com");
-    expect(labeledReadmeUrl("- **Demo:** [open](https://demo.example.org)")).toBe("https://demo.example.org");
-    expect(labeledReadmeUrl("Production: `https://app.myalphapics.com`")).toBe("https://app.myalphapics.com");
+    expect(
+      labeledReadmeUrl(
+        "Inspired by https://www.monarch.com and https://figma.com/x",
+      ),
+    ).toBeNull();
+    expect(labeledReadmeUrl("# App\n\nLive: https://myguestmap.com.\n")).toBe(
+      "https://myguestmap.com",
+    );
+    expect(
+      labeledReadmeUrl("- **Demo:** [open](https://demo.example.org)"),
+    ).toBe("https://demo.example.org");
+    expect(labeledReadmeUrl("Production: `https://app.myalphapics.com`")).toBe(
+      "https://app.myalphapics.com",
+    );
   });
 });
 
 describe("dedupeCheckouts", () => {
-  const card = (name: string, remote: string | null, commits: number): CheckCard => ({
+  const card = (
+    name: string,
+    remote: string | null,
+    commits: number,
+  ): CheckCard => ({
     name,
     checkedAt: "",
     days: 7,
@@ -145,6 +184,9 @@ describe("dedupeCheckouts", () => {
       card("a", "git@github.com:me/a", 9),
       card("b", null, 0),
     ]);
-    expect(rows.map((row) => [row.name, row.repo.commits])).toEqual([["a", 9], ["b", 0]]);
+    expect(rows.map((row) => [row.name, row.repo.commits])).toEqual([
+      ["a", 9],
+      ["b", 0],
+    ]);
   });
 });

@@ -32,7 +32,6 @@ import { CliActionError, printJson } from "./cliOutput.js";
 import { loginBaseUrl, readAuthToken, readConfig } from "./cliWorkspace.js";
 import { createAuthenticatedFetch } from "@buffalo/project-client";
 import {
-  ASK_REPLY_JOB,
   BOUNDARY_SURFACES,
   recordEventSchema,
   recordLoopSchema,
@@ -293,6 +292,12 @@ export function askLine(
   }
   return null;
 }
+
+/**
+ * The system job that recorded replies to asks. Asks are retired, but loops
+ * it opened can still be stored, and a reply from outside stays a person's.
+ */
+export const ASK_REPLY_JOB = "ask-replies";
 
 /**
  * Words someone outside the project wrote: a reply to a published Ask, or

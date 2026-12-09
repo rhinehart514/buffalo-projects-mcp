@@ -260,6 +260,32 @@ export const BUILDER_EVENT_CATEGORIES = [
   "careers",
 ] as const;
 
+/**
+ * The event topics people browse at buffaloprojects.com/events/topic/{slug}.
+ * The web app's event topics module holds the rule for each.
+ */
+export const EVENT_TOPIC_SLUGS = [
+  "tech",
+  "startups",
+  "networking",
+  "meetups",
+  "workshops",
+  "maker",
+  "careers",
+  "small-business",
+  "university-at-buffalo",
+  "music",
+  "arts-culture",
+  "family",
+  "festivals",
+  "food-drink",
+  "sports",
+  "community",
+  "talks",
+  "library",
+  "free",
+] as const;
+
 export const EVENT_CATEGORIES = [
   ...BUILDER_EVENT_CATEGORIES,
   "music",
@@ -297,13 +323,13 @@ export const searchEventsMcpInputSchema = z
       .max(80)
       .optional()
       .describe("Event type text, such as meetup, workshop, or hackathon."),
-    category: z
-      .array(z.enum(EVENT_CATEGORIES))
+    topic: z
+      .array(z.enum(EVENT_TOPIC_SLUGS))
       .min(1)
-      .max(EVENT_CATEGORIES.length)
+      .max(EVENT_TOPIC_SLUGS.length)
       .optional()
       .describe(
-        'What the event is for, classified from its listing; any listed category matches. For founders, developers and makers use ["startups", "technology", "making"]. One call with categories replaces searching word by word.',
+        'Any of these topics, the same ones buffaloprojects.com/events/topic/{slug} lists, filed from the event\'s type, host and title. For founders, developers and makers use ["startups", "tech", "maker"]. One call with topics replaces searching word by word.',
       ),
     offset: z
       .number()
@@ -317,7 +343,7 @@ export const searchEventsMcpInputSchema = z
       .enum(["summary", "full"])
       .default("summary")
       .describe(
-        '"summary" (default) gives each event\'s name, dates, host, venue, place, category, cost, a short description and links. "full" adds the full description, every occurrence date, images and record ids, as get_event does for one event.',
+        '"summary" (default) gives each event\'s name, dates, host, venue, place, topics, cost, a short description and links. "full" adds the full description, every occurrence date, images and record ids, as get_event does for one event.',
       ),
   })
   .strict()

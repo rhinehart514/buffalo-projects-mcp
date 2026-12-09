@@ -11,6 +11,8 @@ import {
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 
+import { projectIdInputSchema } from "./briefMemory.js";
+
 import { resolveBaseUrl } from "./context.js";
 import { boardHtml } from "./generated/board-html.js";
 import { hostedFetch } from "./hosted.js";
@@ -48,10 +50,7 @@ const stateSchema = z.looseObject({
   attention: z.array(attentionSchema).catch([]),
   activity: z.array(z.number()).catch([]),
   openBySeverity: z.record(z.string(), z.number()).catch({}),
-  next: z
-    .looseObject({ title: z.string() })
-    .nullable()
-    .catch(null),
+  next: z.looseObject({ title: z.string() }).nullable().catch(null),
   nextStage: z
     .looseObject({
       to: z.enum(["idea", "building", "live", "used", "paid"]),
@@ -72,14 +71,10 @@ const portfolioSchema = z.looseObject({
       state: stateSchema,
     }),
   ),
-  people: z
-    .record(z.string(), z.looseObject({ name: z.string() }))
-    .catch({}),
+  people: z.record(z.string(), z.looseObject({ name: z.string() })).catch({}),
 });
 const crewSchema = z.looseObject({
-  people: z
-    .record(z.string(), z.looseObject({ name: z.string() }))
-    .catch({}),
+  people: z.record(z.string(), z.looseObject({ name: z.string() })).catch({}),
   agents: z
     .array(z.looseObject({ holderId: z.string(), label: z.string() }))
     .catch([]),
@@ -96,10 +91,7 @@ const loopSchema = z.looseObject({
     .looseObject({ holderId: z.string(), label: z.string().nullable() })
     .nullable()
     .optional(),
-  claim: z
-    .looseObject({ until: z.string() })
-    .nullable()
-    .optional(),
+  claim: z.looseObject({ until: z.string() }).nullable().optional(),
   run: z.unknown().optional(),
   openedAt: z.string(),
 });
@@ -152,7 +144,6 @@ const CONDITION_ORDER: readonly Condition[] = [
   "paused",
   "archived",
 ];
-
 
 export interface BoardCall {
   readonly projectId: string;
@@ -528,7 +519,7 @@ export function registerBoardApp(server: McpServer): void {
       title: "Open a project on the board",
       description:
         "One project's open work, worst first, for the board's open row.",
-      inputSchema: { projectId: id },
+      inputSchema: { projectId: projectIdInputSchema },
       annotations: { readOnlyHint: true },
       _meta: { ui: { visibility: ["app"] } },
     },

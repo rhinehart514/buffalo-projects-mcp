@@ -4,7 +4,12 @@ import { z } from "zod";
 
 import { content } from "./format.js";
 import { hostedFetch } from "./hosted.js";
-import { BriefMemory, briefVersionInputSchema } from "./briefMemory.js";
+import {
+  BriefMemory,
+  briefVersionInputSchema,
+  projectIdInputSchema,
+  loopIdInputSchema,
+} from "./briefMemory.js";
 
 /**
  * Pipelines for agents: one piece of work passed along a chain of hands,
@@ -78,10 +83,10 @@ export function registerPipelineTools(
       description:
         "Start a pipeline on a project: one piece of work handed to each hop in turn (any person on the project, or one of their agents, so one person's agent can hand to another's). Give a `title` for new work, or the `loopId` of an open task or finding already there. Each hop gets the work as a task in its inbox; when it closes it done and leaves what it promised (a result, or a passing `check`), the next hop gets it with that result. A hop that closes without it makes the chain wait for a person. Starting again with the same clientId returns the same pipeline.",
       inputSchema: {
-        projectId: idSchema,
+        projectId: projectIdInputSchema,
         title: z.string().trim().min(1).max(280).optional(),
         body: z.string().trim().max(4000).optional(),
-        loopId: idSchema.optional(),
+        loopId: loopIdInputSchema.optional(),
         hops: z.array(hopInputSchema).min(2).max(8),
         clientId: z.string().trim().min(1).max(200).optional(),
         briefVersion: briefVersionInputSchema,
@@ -123,7 +128,10 @@ export function registerPipelineTools(
       title: "Where a pipeline stands",
       description:
         "One pipeline (with `pipelineId`) or every pipeline on a project: its hops, which one is working, what each left behind, and whether it waits for a person. Moving a waiting pipeline on, or stopping one, is a person's call on the project page.",
-      inputSchema: { projectId: idSchema, pipelineId: idSchema.optional() },
+      inputSchema: {
+        projectId: projectIdInputSchema,
+        pipelineId: idSchema.optional(),
+      },
       annotations: { readOnlyHint: true },
     },
     async ({ projectId, pipelineId }) =>

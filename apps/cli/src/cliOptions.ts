@@ -1,21 +1,11 @@
-import { projectTemplateTypes } from "@buffalo/projectmd";
-import type { ProjectTemplateType } from "@buffalo/schema";
-
 export interface CliOptions {
   json: boolean;
-  force: boolean;
-  template?: ProjectTemplateType;
-  caption?: string;
-  milestone?: string;
   note?: string;
   days?: number;
   remote?: string;
-  from?: string;
-  accept?: string;
   project?: string;
   dryRun: boolean;
   yes: boolean;
-  save: boolean;
   markdown: boolean;
   daysSet: boolean;
   limit?: number;
@@ -31,7 +21,6 @@ export interface BuffaloConfig {
   defaultVisibility?: "private" | "link" | "public";
   /** Visibility of work entries `buffalo log-session` writes from commits. */
   commitVisibility?: "private" | "public";
-  defaultTemplate?: ProjectTemplateType;
   editor?: string;
   /** Legacy fallback for early local builds. */
   token?: string;
@@ -58,10 +47,6 @@ function numericOption(
   return Number.isFinite(value) ? value : fallback;
 }
 
-function isProjectTemplateType(value: string): value is ProjectTemplateType {
-  return projectTemplateTypes.some((candidate) => candidate === value);
-}
-
 function isDefaultVisibility(
   value: string,
 ): value is NonNullable<BuffaloConfig["defaultVisibility"]> {
@@ -69,24 +54,14 @@ function isDefaultVisibility(
 }
 
 export function parseOptions(argv: string[]): CliOptions {
-  const template = optionValue(argv, "--template");
-
   return {
     json: argv.includes("--json"),
-    force: argv.includes("--force"),
-    template:
-      template && isProjectTemplateType(template) ? template : undefined,
-    caption: optionValue(argv, "--caption"),
-    milestone: optionValue(argv, "--milestone"),
     note: optionValue(argv, "--note"),
     days: numericOption(argv, "--days", 7),
     remote: optionValue(argv, "--remote"),
-    from: optionValue(argv, "--from"),
-    accept: optionValue(argv, "--accept"),
     project: optionValue(argv, "--project"),
     dryRun: argv.includes("--dry-run"),
     yes: argv.includes("--yes"),
-    save: argv.includes("--save"),
     markdown: argv.includes("--markdown"),
     daysSet: argv.includes("--days"),
     limit: argv.includes("--limit")
@@ -105,10 +80,8 @@ export function positional(argv: string[]): string[] {
   const values: string[] = [];
   const valueless = new Set([
     "--json",
-    "--force",
     "--dry-run",
     "--yes",
-    "--save",
     "--markdown",
     "--global",
     "--git",
@@ -157,8 +130,6 @@ export function parseConfigToml(value: string): BuffaloConfig {
       (rawValue === "private" || rawValue === "public")
     ) {
       config.commitVisibility = rawValue;
-    } else if (key === "defaultTemplate" && isProjectTemplateType(rawValue)) {
-      config.defaultTemplate = rawValue;
     } else if (key === "editor") {
       config.editor = rawValue;
     } else if (key === "token") {

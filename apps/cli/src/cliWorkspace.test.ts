@@ -15,10 +15,8 @@ describe("CLI workspace state helpers", () => {
   it("resolves hosted login targets", () => {
     const emptyOptions = {
       json: false,
-      force: false,
       dryRun: false,
       yes: false,
-      save: false,
       markdown: false,
       daysSet: false,
       global: false,
@@ -36,10 +34,8 @@ describe("CLI workspace state helpers", () => {
     expect(
       await projectIdFor({
         json: false,
-        force: false,
         dryRun: false,
         yes: false,
-        save: false,
         markdown: false,
         daysSet: false,
         global: false,

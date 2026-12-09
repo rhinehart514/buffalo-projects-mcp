@@ -7,12 +7,10 @@ import {
 } from "./cliOptions";
 
 describe("CLI argument and config parsing", () => {
-  it("keeps flags, values, and template validation separate", () => {
+  it("keeps flags and values separate", () => {
     const options = parseOptions([
       "scan",
       "--json",
-      "--template",
-      "engineering",
       "--days",
       "14",
       "--limit",
@@ -22,7 +20,6 @@ describe("CLI argument and config parsing", () => {
 
     expect(options).toMatchObject({
       json: true,
-      template: "engineering",
       days: 14,
       daysSet: true,
       yes: true,
@@ -54,14 +51,13 @@ describe("CLI argument and config parsing", () => {
     ]);
   });
 
-  it("round-trips supported config values and ignores invalid templates/visibility", () => {
+  it("round-trips supported config values and ignores invalid visibility and retired keys", () => {
     const config = parseConfigToml(
       'defaultVisibility = "public"\ndefaultTemplate = "engineering"\neditor = "code --wait"\nunknown = "ignored"\n',
     );
 
     expect(config).toEqual({
       defaultVisibility: "public",
-      defaultTemplate: "engineering",
       editor: "code --wait",
     });
     expect(

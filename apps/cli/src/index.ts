@@ -3,31 +3,27 @@ import { fileURLToPath } from "node:url";
 import { parseOptions, positional, type CliOptions } from "./cliOptions.js";
 import { authCommand, configCommand, loginCommand } from "./authCommands.js";
 import {
-  addEvidence,
-  addMilestone,
-  initProject,
-  lintProject,
-  logWork,
-  newFromExample,
-} from "./localCommands.js";
-import {
   contextCommand,
   hooksCommand,
   logSessionCommand,
+  logWork,
   recallCommand,
+  setupCommand,
 } from "./recordCommands.js";
 import { recordBriefCommand } from "./recordBrief.js";
-import { connect, loginBaseUrl, projectIdFor, readConfig } from "./cliWorkspace.js";
+import {
+  connect,
+  folderProject,
+  loginBaseUrl,
+  readConfig,
+  readState,
+  rememberProject,
+  whichProjectError,
+} from "./cliWorkspace.js";
 import { workCommand } from "./workCommand.js";
 import { checkCommand } from "./checkCommand.js";
 import { skillsCommand } from "./skillsCommand.js";
-import { exportCommand, recordCommand, scanCommand } from "./scanCommands.js";
-import {
-  captureProject,
-  ciProject,
-  examplesCommand,
-  previewProject,
-} from "./syncCommands.js";
+import { scanCommand } from "./scanCommands.js";
 import {
   CliActionError,
   notConnectedError,
@@ -50,26 +46,37 @@ interface CliErrorOutput {
 // wires both into Claude Code so the loop turns with zero manual steps.
 
 /** `buffalo brief` and `buffalo context --write`: the record's brief, as a file. */
-async function briefFile(
-  argv: string[],
-  options: CliOptions,
-): Promise<number> {
+async function briefFile(argv: string[], options: CliOptions): Promise<number> {
   const session = await connect(options);
   if (!session) {
     if (options.quiet) return 0;
     throw notConnectedError(loginBaseUrl(options, await readConfig()));
   }
   try {
-    return await recordBriefCommand(
-      argv,
-      options,
-      session,
-      await projectIdFor(options),
-    );
+    const found = await folderProject(session, options);
+    if (!found) {
+      throw await whichProjectError(session);
+    }
+    await rememberProject(found.projectId);
+    return await recordBriefCommand(argv, options, session, found.projectId);
   } catch (error) {
     // A hook may never block a session.
     if (options.quiet) return 0;
     throw error;
+  }
+}
+
+/** Where this machine and folder are in login → check → setup, as one line. */
+async function nextStep(options: CliOptions): Promise<string> {
+  try {
+    if (!(await connect(options))) {
+      return "Next: buffalo login";
+    }
+    return (await readState())?.projectId
+      ? "Next: buffalo brief refreshes .buffalo/context.md; buffalo work does what was handed to you."
+      : "Next: buffalo check, then buffalo setup in your project's folder.";
+  } catch {
+    return "Next: buffalo login";
   }
 }
 
@@ -78,20 +85,18 @@ export async function run(argv = process.argv.slice(2)): Promise<number> {
   const args = positional(argv);
   const [command, subcommand, ...rest] = args;
 
-  if (!command || command === "help" || command === "-h") {
+  if (
+    !command ||
+    command === "help" ||
+    command === "-h" ||
+    command === "--help"
+  ) {
     console.log(usage());
+    console.log(`\n${await nextStep(options)}`);
     return 0;
   }
 
   try {
-    if (command === "init") {
-      return await initProject(options);
-    }
-
-    if (command === "new") {
-      return await newFromExample(options);
-    }
-
     if (command === "login") {
       return await loginCommand(options);
     }
@@ -109,40 +114,8 @@ export async function run(argv = process.argv.slice(2)): Promise<number> {
       );
     }
 
-    if (command === "lint") {
-      return await lintProject(subcommand, options);
-    }
-
-    if (command === "capture") {
-      return await captureProject(options);
-    }
-
-    if (command === "examples") {
-      return await examplesCommand(subcommand, options);
-    }
-
-    if (command === "preview") {
-      return await previewProject(options);
-    }
-
-    if (command === "ci") {
-      return await ciProject(options);
-    }
-
-    if (command === "add" && subcommand === "evidence") {
-      return await addEvidence(rest[0], options);
-    }
-
-    if (command === "add" && subcommand === "milestone") {
-      return await addMilestone(rest.join(" "), options);
-    }
-
     if (command === "log") {
       return await logWork([subcommand, ...rest].join(" "), options);
-    }
-
-    if (command === "record") {
-      return await recordCommand(options);
     }
 
     if (command === "context") {
@@ -164,12 +137,12 @@ export async function run(argv = process.argv.slice(2)): Promise<number> {
       return await logSessionCommand(options);
     }
 
-    if (command === "hooks") {
-      return await hooksCommand(subcommand, options);
+    if (command === "setup") {
+      return await setupCommand(options);
     }
 
-    if (command === "export") {
-      return await exportCommand(subcommand, options);
+    if (command === "hooks") {
+      return await hooksCommand(subcommand, options);
     }
 
     if (command === "work") {

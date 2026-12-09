@@ -8,7 +8,11 @@ export interface HttpProjectReadRepositoryOptions {
   timeoutMs?: number;
 }
 
-export { HostedRequestError, hostedRequestError } from "./hosted.js";
+export {
+  type HostedFailureKind,
+  HostedRequestError,
+  hostedRequestError,
+} from "./hosted.js";
 
 export const DEFAULT_HTTP_TIMEOUT_MS = 15_000;
 

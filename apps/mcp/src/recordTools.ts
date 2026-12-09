@@ -14,11 +14,15 @@ import {
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 
+import { resolveBaseUrl } from "./context.js";
 import { content } from "./format.js";
 import {
   BriefMemory,
   briefVersionInputSchema,
   call,
+  jsonSchema,
+  loopIdInputSchema,
+  projectIdInputSchema,
   type Json,
 } from "./briefMemory.js";
 import { registerRecordToolGroups } from "./recordToolGroups.js";
@@ -31,8 +35,13 @@ import { holdForAnswer } from "./signalTools.js";
  * BUFFALO_PROJECT_RECORD=1 while the record is in beta.
  */
 
+/**
+ * The rule every record tool restates. Kept to one sentence: the server's
+ * instructions carry the full version once, and thirteen copies of a paragraph
+ * cost an agent's context more than they teach it.
+ */
 const RECORD_RULE =
-  "Everything you record is private and attributed to this agent key. You cannot publish, change who owns a project, change its status, or close a loop that needs a person; those wait for the owner. Each project's brief says what it is and what you may touch (Free, Free with undo, Ask first, Never): read it with buffalo.project first and stay inside it. Writes made under an older brief are refused until you read the new one.";
+  "Private and attributed to this key; you cannot publish, change ownership or status, or close a person's loop. Stay inside the project's brief (Free, Free with undo, Ask first, Never) from buffalo.project.";
 
 /** What a changes read returns, kept as JSON for the agent. */
 const changesReadSchema = z.object({
@@ -86,7 +95,7 @@ async function requestStatus(projectId: string, loopId: string): Promise<Json> {
   return { loopId, status: approved ? "approved" : "declined" };
 }
 
-const projectIdSchema = z
+const idSchema = z
   .string()
   .min(1)
   .max(128)
@@ -102,7 +111,7 @@ interface RecordTool<Schema extends z.ZodObject<z.ZodRawShape>> {
 }
 
 const statelessWriteSchema = z.looseObject({
-  projectId: projectIdSchema,
+  projectId: projectIdInputSchema,
   briefVersion: briefVersionInputSchema,
 });
 
@@ -143,6 +152,34 @@ function register<Schema extends z.ZodObject<z.ZodRawShape>>(
   );
 }
 
+const portfolioSchema = z.looseObject({
+  projects: z
+    .array(
+      z.looseObject({
+        project: z.looseObject({ id: z.string(), name: z.string() }),
+      }),
+    )
+    .default([]),
+});
+
+/**
+ * The portfolio with the next call spelled out, so a new agent's first result
+ * is never a bare empty list: it says where projects come from, or which
+ * project to read first.
+ */
+function withNext(raw: Json): Json {
+  const parsed = portfolioSchema.safeParse(raw);
+  if (!parsed.success) {
+    return raw;
+  }
+  const first = parsed.data.projects[0]?.project;
+  const site = resolveBaseUrl().replace(/\/+$/u, "");
+  const next = first
+    ? `Read a project before working on it: buffalo.project { projectId: "${first.id}" } (${first.name}) returns its brief, what you may touch and its briefVersion, which every write must carry. Then buffalo.inbox for work handed to you.`
+    : `No projects reach this key yet. Its person adds one by pasting a repo or site at ${site}/check and continuing with GitHub, or the key was limited to projects that are gone; see ${site}/app/settings#agents. Nothing else here has anything to act on until then; tell your person.`;
+  return jsonSchema.parse({ ...parsed.data, next });
+}
+
 export const RECORD_TOOL_NAMES = [
   "buffalo.portfolio",
   "buffalo.project",
@@ -177,9 +214,10 @@ export function registerRecordTools(
     name: "buffalo.portfolio",
     title: "Read the portfolio",
     readOnly: true,
-    description: `Every project you can reach, each with its stage, status, open loops, failing checks and what needs a person, sorted with what needs attention first. Call this at the start of a session to see where things stand. ${RECORD_RULE}`,
+    description: `Start here. Every project you can reach, each with its stage, status, open loops, failing checks and what needs a person, sorted with what needs attention first; projects[].project.id is the projectId every other tool takes. The result's next says what to call after it. ${RECORD_RULE}`,
     schema: z.object({}).strict(),
-    handler: () => call("/api/projects", "read the portfolio"),
+    handler: async () =>
+      withNext(await call("/api/projects", "read the portfolio")),
   });
   add({
     name: "buffalo.project",
@@ -188,7 +226,7 @@ export function registerRecordTools(
     description: `One project's brief first: what it is, what you may touch (Free, Free with undo, Ask first, Never) and what's left before its next stage, with its version. Then its state, sources, open loops (with ids you can claim), latest events, and joinAsks: people who asked to work on it, whom only a person on the project adds, on the site. Read it before working on a project; your writes carry this version. Pass since (the changesCursor from your last read) to get changes: everything recorded after it, oldest first, each with when, its kind, who did it, a summary, its data, its source and when that source last stood behind it. Keep the returned changesCursor for next time. Changes from the last minute can come again with the same id, so a slow write is never skipped: skip ids you already handled. ${RECORD_RULE}`,
     schema: z
       .object({
-        projectId: projectIdSchema,
+        projectId: projectIdInputSchema,
         since: changesCursorSchema.optional(),
       })
       .strict(),
@@ -225,7 +263,7 @@ export function registerRecordTools(
     description: `Append up to 50 events to one project. Give each a clientId you would reuse on retry (a run id, commit sha, finding id): retries never duplicate. Kinds: note, decision, finding, task, question, check, measure, release, deploy, commit, focus, submission (after a person sent an application: data { programId, receiptUrl }). A finding or task opens a loop any agent can take; a question or your decision opens one only a person can close. When you ship on a Free-with-undo surface, record the deploy or release with data { surface, undo } saying how to take it back. To cross an Ask-first boundary use buffalo.ask instead. ${RECORD_RULE}`,
     schema: z
       .object({
-        projectId: projectIdSchema,
+        projectId: projectIdInputSchema,
         events: z.array(eventInputSchema).min(1).max(50),
       })
       .strict(),
@@ -247,8 +285,8 @@ export function registerRecordTools(
     description: `Claim an open loop before working on it (a lease of 1 to 1440 minutes, 30 by default, so two agents never do the same work), release it if you stop, or close it as done or dropped with the ids of events that show it. ${RECORD_RULE}`,
     schema: z
       .object({
-        projectId: projectIdSchema,
-        loopId: projectIdSchema,
+        projectId: projectIdInputSchema,
+        loopId: loopIdInputSchema,
         change: loopActionSchema,
       })
       .strict(),
@@ -270,7 +308,7 @@ export function registerRecordTools(
     description: `Attach a repo, deploy, site, device, store, business, doc or tool to a project. One source belongs to one project; attaching one that another project holds fails. ${RECORD_RULE}`,
     schema: z
       .object({
-        projectId: projectIdSchema,
+        projectId: projectIdInputSchema,
         kind: sourceKindSchema,
         ref: z.string().min(1).max(500),
         label: z.string().max(120).optional(),
@@ -294,7 +332,7 @@ export function registerRecordTools(
     description: `Change a project's name or one line. Needs the project's current revision from buffalo.project. Only a person pauses or archives a project: to suggest it, record a question. ${RECORD_RULE}`,
     schema: z
       .object({
-        projectId: projectIdSchema,
+        projectId: projectIdInputSchema,
         expectedRevision: z.number().int().min(1),
         name: z.string().min(1).max(120).optional(),
         line: z.string().max(240).optional(),
@@ -326,8 +364,8 @@ export function registerRecordTools(
     description: `Hand an open item to a person or one of their agents by name (label), or take it back with null. Only they, or a person, can then take it. Handing to a person (label null) shows it in their "Your call". You can hand on your own items, items handed to you, and work another agent or a source raised; a person's own work reaches you only when someone hands it over. ${RECORD_RULE}`,
     schema: z
       .object({
-        projectId: projectIdSchema,
-        loopId: projectIdSchema,
+        projectId: projectIdInputSchema,
+        loopId: loopIdInputSchema,
         to: assigneeSchema.nullable(),
       })
       .strict(),
@@ -352,7 +390,9 @@ export function registerRecordTools(
         skill: z.string().min(1).max(80),
         runner: z
           .object({
-            holderId: projectIdSchema,
+            holderId: idSchema.describe(
+              "The person whose agent runs it: a key of buffalo.portfolio's people, or an activeAgents[].holderId.",
+            ),
             label: z.string().min(1).max(60),
           })
           .strict(),
@@ -388,7 +428,7 @@ export function registerRecordTools(
       )}. Propose one only from what a person told you; the owners hear about it and confirm it. ${RECORD_RULE}`,
     schema: z
       .object({
-        projectId: projectIdSchema,
+        projectId: projectIdInputSchema,
         section: briefSectionSchema,
         text: z.string().min(1).max(400),
         reason: z.string().max(400).optional(),
@@ -417,8 +457,12 @@ export function registerRecordTools(
     description: `When the brief says Ask first for what you are about to touch (repo, site, users, money, outreach, public), ask here instead of doing it: give a title saying exactly what you will do, the surface, and a preview link where the person can see the result. It shows in the owner's "Your call"; you get a loopId back. Give wait (seconds, up to 600) to hold this call open until a person answers; if your client can open a link, its person is offered the project page to answer there. Call again with projectId and loopId (and wait) to see whether it is pending, approved or declined, and only go ahead once approved. You can never approve your own request. A Never surface is refused: don't ask, don't do it. ${RECORD_RULE}`,
     schema: z
       .object({
-        projectId: projectIdSchema,
-        loopId: projectIdSchema.optional(),
+        projectId: projectIdInputSchema,
+        loopId: loopIdInputSchema
+          .optional()
+          .describe(
+            "To check a request you already made: the loopId it returned.",
+          ),
         title: z.string().min(1).max(280).optional(),
         surface: boundarySurfaceSchema.optional(),
         preview: z.string().url().max(2048).optional(),

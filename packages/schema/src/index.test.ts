@@ -12,7 +12,6 @@ import {
   projectUpdateInputSchema,
   projectsResponseSchema,
   storedCheckSchema,
-  vouchSubmissionSchema,
   workEntrySchema,
 } from "./index";
 
@@ -212,40 +211,6 @@ describe("shared schemas", () => {
     expect(parsed.status).toBe("pending");
     expect(parsed).not.toHaveProperty("communicationConsent");
     expect(parsed).not.toHaveProperty("communicationConsentAt");
-  });
-
-  it("owns trimming, composition, optional fields, and limits for Vouch submissions", () => {
-    expect(
-      vouchSubmissionSchema.parse({
-        authorName: "  Alex  ",
-        authorRole: "   ",
-        relationship: "  Mentor  ",
-        contribution: "  Shipped the workflow.  ",
-        outcome: "  The team could use it.  ",
-      }),
-    ).toEqual({
-      authorName: "Alex",
-      authorRole: null,
-      relationship: "Mentor",
-      contribution: "Shipped the workflow.",
-      outcome: "The team could use it.",
-      text: "Shipped the workflow.\n\nThe team could use it.",
-    });
-    expect(
-      vouchSubmissionSchema.parse({
-        authorName: "Alex",
-        relationship: "Mentor",
-        contribution: "Shipped the workflow.",
-        text: "  Direct witness text.  ",
-      }).text,
-    ).toBe("Direct witness text.");
-    expect(
-      vouchSubmissionSchema.safeParse({
-        authorName: "Alex",
-        relationship: "Mentor",
-        contribution: "x".repeat(201),
-      }).success,
-    ).toBe(false);
   });
 });
 

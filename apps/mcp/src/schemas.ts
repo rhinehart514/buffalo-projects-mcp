@@ -29,7 +29,10 @@ export const authStatusInputSchema = hostedReadInputSchema.extend({
 });
 
 export const getProjectInputSchema = hostedReadInputSchema.extend({
-  projectId: z.string().min(1),
+  projectId: z
+    .string()
+    .min(1)
+    .describe("The project's id, from buffalo.list_projects."),
 });
 
 export const scanRepoInputSchema = hostedReadInputSchema.extend({

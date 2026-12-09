@@ -12,6 +12,8 @@ import { hostedRequestError } from "@buffalo/project-client";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 
+import { projectIdInputSchema } from "./briefMemory.js";
+
 import { content } from "./format.js";
 import { hostedFetch } from "./hosted.js";
 
@@ -130,7 +132,9 @@ export function registerFanoutTools(server: McpServer): void {
         runner: input.runner,
         clientId: input.clientId,
       };
-      return content(await call("/api/projects/fanout", "start a fan-out", body));
+      return content(
+        await call("/api/projects/fanout", "start a fan-out", body),
+      );
     },
   );
 
@@ -168,9 +172,9 @@ export function registerFanoutTools(server: McpServer): void {
     {
       title: "What moved after a ship",
       description:
-        "What moved after each ship (a deploy, a release, or work closed with a check) on your projects in the last 90 days: each measure's last value in the week before and the week after, checks whose result changed, and serious open work, biggest moves first. Filter by project, stage, group or measure name. These are before-and-after readings, not causes: say \"after\", never \"because\". With shared: true, the anonymous pool from other builders who share (stage, kind of ship, kind of number, median change); closed until the record opens it, and only to someone who shares their own.",
+        'What moved after each ship (a deploy, a release, or work closed with a check) on your projects in the last 90 days: each measure\'s last value in the week before and the week after, checks whose result changed, and serious open work, biggest moves first. Filter by project, stage, group or measure name. These are before-and-after readings, not causes: say "after", never "because". With shared: true, the anonymous pool from other builders who share (stage, kind of ship, kind of number, median change); closed until the record opens it, and only to someone who shares their own.',
       inputSchema: {
-        projectId: idSchema.optional(),
+        projectId: projectIdInputSchema.optional(),
         stage: recordStageSchema.optional(),
         group: groupNameSchema.optional(),
         measure: z.string().trim().min(1).max(60).optional(),

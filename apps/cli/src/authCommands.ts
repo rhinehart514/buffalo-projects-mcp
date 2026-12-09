@@ -4,11 +4,11 @@ import { execFile } from "node:child_process";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { promisify } from "node:util";
-import { projectTemplateTypes } from "@buffalo/projectmd";
 import type { BuffaloConfig, CliOptions } from "./cliOptions.js";
 import { serializeConfigToml } from "./cliOptions.js";
 import { createHttpProjectReadRepository } from "@buffalo/project-client";
 import {
+  CliActionError,
   displayUrl,
   loginRequiredMessage,
   ok,
@@ -279,20 +279,6 @@ function coerceConfigValue(key: string, value: string): Partial<BuffaloConfig> {
     }
     return { commitVisibility: value };
   }
-  if (key === "defaultTemplate") {
-    if (
-      !projectTemplateTypes.includes(
-        value as NonNullable<BuffaloConfig["defaultTemplate"]>,
-      )
-    ) {
-      throw new Error(
-        `defaultTemplate must be one of: ${projectTemplateTypes.join(", ")}.`,
-      );
-    }
-    return {
-      defaultTemplate: value as NonNullable<BuffaloConfig["defaultTemplate"]>,
-    };
-  }
   if (key === "editor") {
     return { editor: value };
   }
@@ -305,7 +291,7 @@ function coerceConfigValue(key: string, value: string): Partial<BuffaloConfig> {
     return { syncBaseUrl: value };
   }
   throw new Error(
-    "Supported config keys: defaultVisibility, commitVisibility, defaultTemplate, editor, syncBaseUrl.",
+    "Supported config keys: defaultVisibility, commitVisibility, editor, syncBaseUrl.",
   );
 }
 
@@ -366,6 +352,16 @@ export async function configCommand(
   return 1;
 }
 
+/** A login that didn't finish, with the way to finish it. */
+function loginFailed(reason: string, baseUrl: string): CliActionError {
+  const host = baseUrl.replace(/\/+$/u, "");
+  return new CliActionError({
+    error: `Login didn't finish: ${reason}`,
+    next: `Run \`buffalo login\` again and finish signing in within five minutes. No browser on this machine? Make a key at ${host}/app/settings#agents and run \`BUFFALO_TOKEN=bp_... buffalo login\` to store it.`,
+    baseUrl: displayUrl(baseUrl),
+  });
+}
+
 export async function loginCommand(options: CliOptions): Promise<number> {
   const envToken = process.env["BUFFALO_TOKEN"];
   const config = await readConfig();
@@ -392,24 +388,32 @@ export async function loginCommand(options: CliOptions): Promise<number> {
   let loginUrl: string | null = null;
 
   if (!token) {
-    const login = await waitForBrowserLogin({
-      baseUrl,
-      onLoginUrl: options.json
-        ? (url) => printJson({ ok: true, authState: "pending", loginUrl: url })
-        : undefined,
-      onManualLoginUrl: options.json
-        ? undefined
-        : (url) => console.log(`Open this URL to finish login:\n${url}`),
-    });
-    token = await exchangeBrowserLogin({
-      baseUrl,
-      authorizationCode: login.authorizationCode,
-      codeVerifier: login.codeVerifier,
-      callbackUrl: login.callbackUrl,
-      state: login.state,
-    });
-    callbackUrl = login.callbackUrl;
-    loginUrl = login.loginUrl;
+    try {
+      const login = await waitForBrowserLogin({
+        baseUrl,
+        onLoginUrl: options.json
+          ? (url) =>
+              printJson({ ok: true, authState: "pending", loginUrl: url })
+          : undefined,
+        onManualLoginUrl: options.json
+          ? undefined
+          : (url) => console.log(`Open this URL to finish login:\n${url}`),
+      });
+      token = await exchangeBrowserLogin({
+        baseUrl,
+        authorizationCode: login.authorizationCode,
+        codeVerifier: login.codeVerifier,
+        callbackUrl: login.callbackUrl,
+        state: login.state,
+      });
+      callbackUrl = login.callbackUrl;
+      loginUrl = login.loginUrl;
+    } catch (error) {
+      throw loginFailed(
+        error instanceof Error ? error.message : "Login failed.",
+        baseUrl,
+      );
+    }
   }
 
   const storedInKeychain = await writeKeychainToken(token);
@@ -432,7 +436,9 @@ export async function loginCommand(options: CliOptions): Promise<number> {
       : "Logged in through the browser.",
   };
   printJsonOr(options, result, () =>
-    ok("connected", ['log your next ship: buffalo log "what you shipped"']),
+    ok("connected", [
+      "next: buffalo check, then buffalo setup in your project's folder",
+    ]),
   );
   return 0;
 }

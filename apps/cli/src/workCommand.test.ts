@@ -6,10 +6,9 @@ import { execFileSync } from "node:child_process";
 import process from "node:process";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { ASK_REPLY_JOB } from "@buffalo/schema";
-
 import { parseOptions } from "./cliOptions";
 import {
+  ASK_REPLY_JOB,
   agentCommand,
   askLine,
   findCheckouts,

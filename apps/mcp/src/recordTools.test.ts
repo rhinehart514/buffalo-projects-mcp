@@ -1,6 +1,7 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import { RECORD_TOOL_NAMES } from "./recordTools.js";
 import { createBuffaloMcpServer } from "./server.js";
@@ -381,5 +382,86 @@ describe("project record tools", () => {
     );
     expect(result.isError).toBe(true);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("a new agent's first calls", () => {
+  function connectedWith(fetchMock: ReturnType<typeof vi.fn>) {
+    vi.stubEnv("BUFFALO_PROJECT_RECORD", "1");
+    vi.stubEnv("BUFFALO_TOKEN", "bpk_koda01.secretsecretsecretsecret");
+    vi.stubEnv("BUFFALO_BASE_URL", "https://buffaloprojects.com");
+    vi.stubGlobal("fetch", fetchMock);
+  }
+
+  function text(result: Awaited<ReturnType<Client["callTool"]>>): string {
+    return JSON.stringify(result.content);
+  }
+
+  it("never get a bare empty portfolio: it says where projects come from", async () => {
+    connectedWith(
+      vi.fn(async () => Response.json({ projects: [], people: {} })),
+    );
+    const result = await withClient((client) =>
+      client.callTool({ name: "buffalo.portfolio", arguments: {} }),
+    );
+    expect(result.isError ?? false).toBe(false);
+    expect(text(result)).toContain("No projects reach this key yet");
+    expect(text(result)).toContain("https://buffaloprojects.com/check");
+  });
+
+  it("name the next call with the first project's id", async () => {
+    connectedWith(
+      vi.fn(async () =>
+        Response.json({
+          projects: [{ project: { id: "p1", name: "Koda" }, state: {} }],
+          people: {},
+        }),
+      ),
+    );
+    const result = await withClient((client) =>
+      client.callTool({ name: "buffalo.portfolio", arguments: {} }),
+    );
+    const [first] = z
+      .array(z.object({ text: z.string() }))
+      .parse(result.content);
+    expect(JSON.parse(first?.text ?? "{}").next).toContain(
+      'buffalo.project { projectId: "p1" } (Koda)',
+    );
+  });
+
+  it("turn a wrong project id into a pointer at buffalo.portfolio", async () => {
+    connectedWith(
+      vi.fn(async () =>
+        Response.json({ error: "Project is unavailable" }, { status: 404 }),
+      ),
+    );
+    const result = await withClient((client) =>
+      client.callTool({
+        name: "buffalo.project",
+        arguments: { projectId: "nope" },
+      }),
+    );
+    expect(result.isError).toBe(true);
+    expect(text(result)).toContain("buffalo.portfolio");
+    expect(text(result)).toContain("Project is unavailable");
+  });
+
+  it("describe where every id comes from", async () => {
+    vi.stubEnv("BUFFALO_PROJECT_RECORD", "1");
+    const tools = await withClient(
+      async (client) => (await client.listTools()).tools,
+    );
+    for (const tool of tools) {
+      const properties: Record<string, { description?: string }> =
+        tool.inputSchema.properties ?? {};
+      for (const key of ["projectId", "loopId"]) {
+        if (properties[key]) {
+          expect(
+            properties[key]?.description,
+            `${tool.name}.${key}`,
+          ).toBeTruthy();
+        }
+      }
+    }
   });
 });

@@ -3,6 +3,8 @@ import { hostedRequestError } from "@buffalo/project-client";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 
+import { projectIdInputSchema, loopIdInputSchema } from "./briefMemory.js";
+
 import { content } from "./format.js";
 import { hostedFetch } from "./hosted.js";
 
@@ -59,7 +61,7 @@ export function registerRecipeTools(server: McpServer): void {
       title: "Fixes that worked elsewhere",
       description:
         "Fixes that closed the same problem on another of your projects and fit open work here: what fixed it, who did, and where. Only recipes from projects you (and this key) can read now. Give a projectId for one project, or leave it out for every project you can reach. Read this before fixing a finding from scratch; apply one with buffalo.apply_recipe.",
-      inputSchema: { projectId: idSchema.optional() },
+      inputSchema: { projectId: projectIdInputSchema.optional() },
       annotations: { readOnlyHint: true },
     },
     async ({ projectId }) =>
@@ -80,8 +82,8 @@ export function registerRecipeTools(server: McpServer): void {
         "Turn a recipe into a task on this project's open item, saying what worked. Only the fix text crosses: not the other project's name, evidence or who fixed it. It's handed to `to` (a person or one of their agents on this project), or to whoever fixed it before when everyone here is on that project too. You must be on the project the fix came from, and when this project has people who aren't, a person applies it, not a key. Applying the same recipe to the same item twice is one task.",
       inputSchema: {
         recipeId: idSchema,
-        projectId: idSchema,
-        loopId: idSchema,
+        projectId: projectIdInputSchema,
+        loopId: loopIdInputSchema,
         to: assigneeSchema.optional(),
       },
       annotations: {
@@ -106,7 +108,7 @@ export function registerRecipeTools(server: McpServer): void {
       description:
         "Keep a check true. `site: true` has the record read the project's own linked site every night (it answers, security headers, no file listing, response time). `check` names a check an agent recorded: that agent's skill runs again every night. When a watched check fails after passing, a high-severity task opens once, handed to whoever fixed it last. With no check or site, lists what is watched and what could be.",
       inputSchema: {
-        projectId: idSchema,
+        projectId: projectIdInputSchema,
         site: z.literal(true).optional(),
         check: z.string().trim().min(1).max(60).optional(),
       },
@@ -136,7 +138,7 @@ export function registerRecipeTools(server: McpServer): void {
       description:
         "Stop rerunning a check every night; a skill watch's nightly run stops too.",
       inputSchema: {
-        projectId: idSchema,
+        projectId: projectIdInputSchema,
         name: z.string().trim().min(1).max(60),
       },
       annotations: {

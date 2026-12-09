@@ -31,7 +31,6 @@
   "scripts": {
     "build": "tsup",
     "prepublishOnly": "tsup",
-    "lint:project": "tsx src/index.ts lint",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {

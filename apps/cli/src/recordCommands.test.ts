@@ -5,11 +5,12 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { parseOptions } from "./cliOptions";
-import { logWork } from "./localCommands";
 import {
   hooksCommand,
   logSessionCommand,
+  logWork,
   recallCommand,
+  setupCommand,
 } from "./recordCommands";
 
 interface LoggedEvent {
@@ -118,7 +119,9 @@ describe.sequential("logSessionCommand marker ownership", () => {
       .mockResolvedValueOnce(new Response(null, { status: 201 }));
     globalThis.fetch = fetchMock as typeof fetch;
 
-    await expect(logSessionCommand(parseOptions(["--quiet", "--project", "p1"]))).resolves.toBe(0);
+    await expect(
+      logSessionCommand(parseOptions(["--quiet", "--project", "p1"])),
+    ).resolves.toBe(0);
 
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(requestBodies(fetchMock).map((body) => body.clientId)).toEqual([
@@ -134,7 +137,9 @@ describe.sequential("logSessionCommand marker ownership", () => {
       .mockResolvedValue(new Response(null, { status: 503 }));
     globalThis.fetch = fetchMock as typeof fetch;
 
-    await expect(logSessionCommand(parseOptions(["--quiet", "--project", "p1"]))).resolves.toBe(0);
+    await expect(
+      logSessionCommand(parseOptions(["--quiet", "--project", "p1"])),
+    ).resolves.toBe(0);
 
     expect(fetchMock).toHaveBeenCalledOnce();
     await expect(markerSha()).resolves.toBe(baseSha);
@@ -147,7 +152,9 @@ describe.sequential("logSessionCommand marker ownership", () => {
       .mockRejectedValueOnce(new Error("network down"));
     globalThis.fetch = fetchMock as typeof fetch;
 
-    await expect(logSessionCommand(parseOptions(["--quiet", "--project", "p1"]))).resolves.toBe(0);
+    await expect(
+      logSessionCommand(parseOptions(["--quiet", "--project", "p1"])),
+    ).resolves.toBe(0);
 
     expect(fetchMock).toHaveBeenCalledTimes(2);
     await expect(markerSha()).resolves.toBe(commitShas[0]);
@@ -159,12 +166,26 @@ describe.sequential("logSessionCommand marker ownership", () => {
       .mockResolvedValue(new Response(null, { status: 201 }));
     globalThis.fetch = fetchMock as typeof fetch;
 
-    await expect(logSessionCommand(parseOptions(["--quiet", "--project", "p1"]))).resolves.toBe(0);
+    await expect(
+      logSessionCommand(parseOptions(["--quiet", "--project", "p1"])),
+    ).resolves.toBe(0);
 
     expect(requestBodies(fetchMock)).toMatchObject([
-      { clientId: `commit:${commitShas[0]}`, kind: "commit", title: "oldest commit" },
-      { clientId: `commit:${commitShas[1]}`, kind: "commit", title: "middle commit" },
-      { clientId: `commit:${commitShas[2]}`, kind: "commit", title: "newest commit" },
+      {
+        clientId: `commit:${commitShas[0]}`,
+        kind: "commit",
+        title: "oldest commit",
+      },
+      {
+        clientId: `commit:${commitShas[1]}`,
+        kind: "commit",
+        title: "middle commit",
+      },
+      {
+        clientId: `commit:${commitShas[2]}`,
+        kind: "commit",
+        title: "newest commit",
+      },
     ]);
     await expect(markerSha()).resolves.toBe(commitShas[2]);
   });
@@ -200,9 +221,9 @@ describe.sequential("logSessionCommand marker ownership", () => {
         .mockResolvedValue(new Response(null, { status: 201 }));
       globalThis.fetch = fetchMock as typeof fetch;
 
-      await expect(logSessionCommand(parseOptions(["--quiet", "--project", "p1"]))).resolves.toBe(
-        0,
-      );
+      await expect(
+        logSessionCommand(parseOptions(["--quiet", "--project", "p1"])),
+      ).resolves.toBe(0);
 
       expect(requestBodies(fetchMock)).toEqual([
         expect.objectContaining({
@@ -304,9 +325,9 @@ describe.sequential("notes and recall on the project timeline", () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
     const options = parseOptions(["--project", "p1", "--json"]);
 
-    await expect(
-      logWork("Shipped the onboarding flow", options),
-    ).resolves.toBe(0);
+    await expect(logWork("Shipped the onboarding flow", options)).resolves.toBe(
+      0,
+    );
     await expect(recallCommand("onboarding", options)).resolves.toBe(0);
 
     expect(sent[0]).toMatchObject({
@@ -323,11 +344,134 @@ describe.sequential("notes and recall on the project timeline", () => {
     expect(recalled.matches.map((m: { id: string }) => m.id)).toEqual(["e1"]);
   });
 
-  it("asks which project when the folder has none", async () => {
-    const cwd = vi.spyOn(process, "cwd").mockReturnValue(root);
-    await expect(logWork("something", parseOptions([]))).rejects.toThrow(
-      "Which project?",
+  it("asks which project when the folder has none, and lists the ids to pick from", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json({
+          projects: [
+            {
+              project: {
+                id: "p1",
+                name: "Koda",
+                line: "",
+                status: "active",
+                visibility: "private",
+                updatedAt: new Date().toISOString(),
+              },
+            },
+          ],
+        }),
+      ),
     );
+    const cwd = vi.spyOn(process, "cwd").mockReturnValue(root);
+    const error = await logWork("something", parseOptions([])).catch(
+      (thrown: Error & { next?: string }) => thrown,
+    );
+    expect(error).toBeInstanceOf(Error);
+    expect(error).toMatchObject({
+      message: expect.stringContaining("Which project?"),
+    });
+    expect(error).toMatchObject({ next: expect.stringContaining("p1  Koda") });
+    expect(error).toMatchObject({
+      next: expect.stringContaining("buffalo setup --project <id>"),
+    });
     cwd.mockRestore();
+  });
+});
+
+describe.sequential("buffalo setup", () => {
+  const originalCwd = process.cwd();
+  const originalToken = process.env["BUFFALO_TOKEN"];
+  const originalConfigHome = process.env["BUFFALO_CONFIG_HOME"];
+  let root = "";
+
+  beforeEach(async () => {
+    root = await mkdtemp(join(tmpdir(), "buffalo-cli-setup-"));
+    process.chdir(root);
+    process.env["BUFFALO_TOKEN"] = "bp_test";
+    process.env["BUFFALO_CONFIG_HOME"] = root;
+    execFileSync("git", ["init", "-q"], { cwd: root });
+    execFileSync(
+      "git",
+      ["remote", "add", "origin", "git@github.com:ada/koda.git"],
+      { cwd: root },
+    );
+  });
+
+  afterEach(async () => {
+    process.chdir(originalCwd);
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    if (originalToken === undefined) delete process.env["BUFFALO_TOKEN"];
+    else process.env["BUFFALO_TOKEN"] = originalToken;
+    if (originalConfigHome === undefined)
+      delete process.env["BUFFALO_CONFIG_HOME"];
+    else process.env["BUFFALO_CONFIG_HOME"] = originalConfigHome;
+    await rm(root, { recursive: true, force: true });
+  });
+
+  it("links the folder by its origin, writes the brief, imports it and adds the hooks in one command", async () => {
+    const asked: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string | URL | Request) => {
+        const url = new URL(String(input));
+        asked.push(`${url.pathname}${url.search}`);
+        if (url.pathname === "/api/projects/lookup") {
+          return Response.json({
+            match: { project: { id: "p1" }, source: {} },
+          });
+        }
+        return new Response("# Koda\n\nFree: the repo.", {
+          headers: { "x-buffalo-brief": "3" },
+        });
+      }),
+    );
+    await writeFile(join(root, "CLAUDE.md"), "# Rules\n", "utf8");
+    vi.spyOn(console, "log").mockImplementation(() => {});
+
+    await expect(setupCommand(parseOptions(["--json"]))).resolves.toBe(0);
+
+    expect(asked[0]).toBe(
+      `/api/projects/lookup?kind=repo&ref=${encodeURIComponent("git@github.com:ada/koda.git")}`,
+    );
+    expect(asked[1]).toBe("/api/projects/p1/brief?format=md");
+    const state = JSON.parse(
+      await readFile(join(root, ".buffalo", "state.json"), "utf8"),
+    );
+    expect(state.projectId).toBe("p1");
+    await expect(
+      readFile(join(root, ".buffalo", "context.md"), "utf8"),
+    ).resolves.toContain("buffalo-brief v3");
+    await expect(readFile(join(root, "CLAUDE.md"), "utf8")).resolves.toBe(
+      "# Rules\n\n@.buffalo/context.md\n",
+    );
+    const settings = JSON.parse(
+      await readFile(join(root, ".claude", "settings.json"), "utf8"),
+    );
+    expect(JSON.stringify(settings.hooks.SessionStart)).toContain(
+      "buffalo brief --quiet",
+    );
+
+    // Running it again changes nothing it already did.
+    await expect(setupCommand(parseOptions(["--json"]))).resolves.toBe(0);
+    await expect(readFile(join(root, "CLAUDE.md"), "utf8")).resolves.toBe(
+      "# Rules\n\n@.buffalo/context.md\n",
+    );
+  });
+
+  it("says how to add a project when the login has none", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string | URL | Request) =>
+        new URL(String(input)).pathname === "/api/projects/lookup"
+          ? Response.json({ match: null })
+          : Response.json({ projects: [] }),
+      ),
+    );
+    await expect(setupCommand(parseOptions([]))).rejects.toMatchObject({
+      next: expect.stringContaining("https://buffaloprojects.com/check"),
+    });
   });
 });
