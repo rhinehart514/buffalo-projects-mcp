@@ -3,7 +3,14 @@
   "mcpServers": {
     "buffalo-discovery": {
       "type": "streamable-http",
-      "url": "https://buffaloprojects.com/mcp"
+      "url": "https://buffaloprojects.com/mcp",
+      "extensions": {
+        "com.openai": {
+          "auth": {
+            "type": "none"
+          }
+        }
+      }
     }
   }
 }
