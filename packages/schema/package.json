@@ -13,10 +13,6 @@
     "./jobPay": {
       "types": "./dist/jobPay.d.ts",
       "default": "./dist/jobPay.js"
-    },
-    "./velocity": {
-      "types": "./dist/velocity.d.ts",
-      "default": "./dist/velocity.js"
     }
   },
   "scripts": {

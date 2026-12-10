@@ -1,16 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
-  appendEvidenceMarkdown,
-  appendMilestoneMarkdown,
-  blankMarkdownFromExample,
-  createProjectMarkdownTemplate,
   examplesForTemplate,
-  findProjectExample,
   localDateString,
-  projectAsksFromMarkdown,
   projectFromMarkdown,
-  projectMdFileName,
-  projectMarkdownLineHint,
   projectToMarkdown,
 } from "./index";
 
@@ -19,81 +11,39 @@ describe("project markdown contract", () => {
     expect(localDateString(new Date(2026, 0, 7))).toBe("2026-01-07");
   });
 
-  it("creates a template that parses into a private local project", () => {
-    const markdown = createProjectMarkdownTemplate({
-      templateType: "engineering",
-      title: "Signal Lantern",
-      today: "2026-08-25",
-    });
-    const project = projectFromMarkdown(markdown, {
-      id: "signal-lantern",
-      builderId: "local-builder",
-      now: new Date("2026-08-25T00:00:00Z"),
-    });
-
-    expect(project.title).toBe("Signal Lantern");
-    expect(project.templateType).toBe("engineering");
-    expect(project.privacy).toBe("private");
-    expect(project.milestones?.[0]?.date).toBe("2026-08-25");
-  });
-
   it("round-trips meaningful evidence and milestones without leaking identity", () => {
-    const markdown = appendMilestoneMarkdown(
-      appendEvidenceMarkdown(
-        "# Signal Lantern\n\n## Summary\nA clear local tool.\n\n## Evidence\n- Add a demo, repo, screenshot, doc, or metric.\n\n## Milestones\n- 2026-08-20 - Started.\n",
-        {
-          source: "https://github.com/example/signal-lantern",
-          caption: "Source",
-        },
-      ),
-      {
-        title: "First useful run",
-        date: "2026-08-25",
-        note: "Reviewed locally",
-      },
-    );
+    const markdown = [
+      "# Signal Lantern",
+      "",
+      "## Summary",
+      "A clear local tool.",
+      "",
+      "## Evidence",
+      "- https://github.com/example/signal-lantern - Source",
+      "",
+      "## Milestones",
+      "- 2026-08-20 - Started.",
+      "- 2026-08-25 - First useful run: Reviewed locally",
+      "",
+    ].join("\n");
     const project = projectFromMarkdown(markdown, {
       now: new Date("2026-08-25"),
     });
     const rendered = projectToMarkdown(project);
 
+    expect(project.privacy).toBe("private");
     expect(project.githubRepoUrl).toBe(
       "https://github.com/example/signal-lantern",
     );
-    expect(markdown).toContain(
-      "- 2026-08-25 - First useful run: Reviewed locally",
-    );
+    expect(project.milestones).toHaveLength(2);
     expect(rendered).toContain("https://github.com/example/signal-lantern");
     expect(rendered).not.toContain("builderId");
   });
 
-  it("uses stable safe filenames", () => {
-    expect(
-      projectMdFileName({ id: "one", slug: "Signal Lantern", title: "Other" }),
-    ).toBe("signal-lantern.project.md");
-    expect(projectMdFileName({ id: "fallback-id", slug: "", title: "" })).toBe(
-      "fallback-id.project.md",
-    );
-    expect(projectMdFileName({ id: "", slug: "", title: "" })).toBe(
-      "project-page.project.md",
-    );
-  });
-
-  it("finds examples and produces a blank record without copying example proof", () => {
+  it("serves the examples for a template", () => {
     const examples = examplesForTemplate("business-case");
-    const example = examples[0];
-
-    expect(example).toBeDefined();
-    if (!example) {
-      throw new Error("Expected a business-case example fixture.");
-    }
-    expect(findProjectExample(example.id)).toEqual(example);
-    expect(findProjectExample("missing-example")).toBeUndefined();
-
-    const blank = blankMarkdownFromExample(example, "2026-08-25");
-    expect(blank).toContain(`template: ${example.templateType}`);
-    expect(blank).toContain("2026-08-25 - Created project record.");
-    expect(blank).not.toContain(example.summary);
+    expect(examples.length).toBeGreaterThan(0);
+    expect(examples.every((example) => example.templateType === "business-case")).toBe(true);
   });
 
   it("parses metadata, inline Markdown, evidence kinds, timelines, and skill tables", () => {
@@ -148,16 +98,8 @@ describe("project markdown contract", () => {
       templateType: "business-case",
       category: "community",
     });
-    // An ask is not a field of the Project; it is read apart, as a draft.
+    // An ask is not a field of the Project.
     expect(parsed).not.toHaveProperty("currentAsk");
-    expect(projectAsksFromMarkdown(markdown)).toEqual([
-      {
-        kind: "need",
-        title: "Connect us with one block-club historian.",
-        text: "Connect us with one block-club historian.",
-        reach: null,
-      },
-    ]);
     expect(parsed.evidence?.map((item) => item.type)).toEqual([
       "repo",
       "loom",
@@ -283,40 +225,7 @@ describe("project markdown contract", () => {
     ]);
   });
 
-  it("returns useful line hints and appends into missing or populated sections", () => {
-    const markdown = [
-      "# Field note",
-      "",
-      "## Summary",
-      "A summary.",
-      "",
-      "## Timeline",
-      "- Existing update",
-    ].join("\n");
-
-    expect(projectMarkdownLineHint(markdown, "clarity")).toBe(3);
-    expect(projectMarkdownLineHint(markdown, "recency")).toBe(6);
-    expect(projectMarkdownLineHint("No headings", "evidence")).toBe(1);
-
-    const withEvidence = appendEvidenceMarkdown(markdown, {
-      source: "artifact.pdf",
-      caption: "Interview notes",
-      milestoneId: "milestone-1",
-    });
-    expect(withEvidence).toContain("## Evidence");
-    expect(withEvidence).toContain(
-      "artifact.pdf - Interview notes - milestone: milestone-1",
-    );
-
-    const withMilestone = appendMilestoneMarkdown(markdown, {
-      date: "2026-08-25",
-      title: "Second update",
-    });
-    expect(withMilestone).toContain("- Existing update");
-    expect(withMilestone).toContain("- 2026-08-25 - Second update");
-  });
-
-  it("reads each titled ask in the owner's words, with who it hopes to reach", () => {
+  it("never renders an ask a project.md carries", () => {
     const markdown = [
       "# Hamlin Park mural",
       "",
@@ -326,39 +235,10 @@ describe("project markdown contract", () => {
       "## Asks",
       "### Need: A second pair of hands on the wall",
       "I need two people on Saturdays in April.",
-      "Reach: Painters who live near Hamlin Park",
-      "",
-      "### Offer: Studio hours",
-      "Tuesday nights, free.",
-      "",
-      "### Need: Add what you need",
-      "",
-      "## Evidence",
-      "- https://example.com/wall",
     ].join("\n");
 
-    expect(projectAsksFromMarkdown(markdown)).toEqual([
-      {
-        kind: "need",
-        title: "A second pair of hands on the wall",
-        text: "I need two people on Saturdays in April.",
-        reach: "Painters who live near Hamlin Park",
-      },
-      { kind: "offer", title: "Studio hours", text: "Tuesday nights, free.", reach: null },
-    ]);
     expect(projectToMarkdown(projectFromMarkdown(markdown))).not.toContain(
       "second pair of hands",
-    );
-  });
-
-  it("drops an older file's placeholder ask and a template carries none", () => {
-    expect(
-      projectAsksFromMarkdown(
-        "# A\n\n## Current ask\nAdd the next action you want from a reviewer.\n",
-      ),
-    ).toEqual([]);
-    expect(projectAsksFromMarkdown(createProjectMarkdownTemplate())).toEqual(
-      [],
     );
   });
 });

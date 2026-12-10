@@ -38,13 +38,5 @@ function invokedAsBin(): boolean {
 }
 
 if (invokedAsBin()) {
-  const wantsHttp =
-    process.env["MCP_TRANSPORT"]?.toLowerCase() === "http" ||
-    process.argv.includes("--http");
-  if (wantsHttp) {
-    const { runHttpServer } = await import("./http.js");
-    await runHttpServer();
-  } else {
-    await runStdioServer();
-  }
+  await runStdioServer();
 }

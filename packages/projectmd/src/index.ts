@@ -1,7 +1,6 @@
 import {
   isProjectPlaceholder,
   inferProjectEvidenceType,
-  type ProjectHintDimension,
 } from "@buffalo/schema";
 import {
   projectCategorySchema,
@@ -15,8 +14,6 @@ import {
   type SkillEvidence,
 } from "@buffalo/schema";
 
-export type ProjectMarkdownHintDimension = ProjectHintDimension;
-export const projectTemplateTypes = projectTemplateTypeSchema.options;
 
 interface TemplateDefinition {
   label: string;
@@ -344,25 +341,6 @@ export function examplesForTemplate(
   return projectExamples[type] ?? [];
 }
 
-export function findProjectExample(
-  exampleId: string,
-): ProjectExample | undefined {
-  return Object.values(projectExamples)
-    .flat()
-    .find((example) => example.id === exampleId);
-}
-
-export function blankMarkdownFromExample(
-  example: ProjectExample,
-  today?: string,
-): string {
-  return createProjectMarkdownTemplate({
-    templateType: example.templateType,
-    title: example.title,
-    today,
-  });
-}
-
 function compact(value: string | undefined | null): string {
   return value?.replace(/\s+/g, " ").trim() ?? "";
 }
@@ -414,41 +392,6 @@ function stripInlineMarkdown(value: string): string {
 function headingName(line: string): string | undefined {
   const match = /^(#{1,3})\s+(.+)$/.exec(line.trim());
   return match ? compact(match[2]).toLowerCase() : undefined;
-}
-
-function headingLine(markdown: string, names: string[]): number | undefined {
-  const normalizedNames = new Set(names.map((name) => name.toLowerCase()));
-  const lines = markdown.split(/\r?\n/);
-
-  for (let index = 0; index < lines.length; index += 1) {
-    const heading = headingName(lines[index] ?? "");
-
-    if (heading && normalizedNames.has(heading)) {
-      return index + 1;
-    }
-  }
-
-  return undefined;
-}
-
-export function projectMarkdownLineHint(
-  markdown: string,
-  dimension: ProjectMarkdownHintDimension,
-): number | undefined {
-  const hints: Record<ProjectMarkdownHintDimension, string[]> = {
-    clarity: ["summary", "project", "one-liner"],
-    evidence: ["evidence"],
-    specificity: ["summary", "what this shows", "context", "contribution"],
-    recency: ["milestones", "timeline"],
-    skills: ["skills demonstrated", "skills backed by evidence"],
-    outcomes: ["what this shows", "outcomes", "proof"],
-  };
-
-  return (
-    headingLine(markdown, hints[dimension]) ??
-    headingLine(markdown, ["summary"]) ??
-    1
-  );
 }
 
 function collectSections(markdown: string): Map<string, string[]> {
@@ -741,14 +684,6 @@ function evidenceLines(project: Project, href?: string | null): string[] {
   return lines;
 }
 
-export function projectMdFileName(
-  project: Pick<Project, "id" | "slug" | "title">,
-): string {
-  const slug = slugify(project.slug || project.title || project.id);
-
-  return `${slug || "project-page"}.project.md`;
-}
-
 export interface ParseProjectMarkdownOptions {
   id?: string;
   builderId?: string;
@@ -931,192 +866,4 @@ export function projectToMarkdown(
     "buffalo -->",
     "",
   ].join("\n");
-}
-
-/** An ask a project.md names. It is only a draft: the owner approves it on the site. */
-export interface ProjectMarkdownAsk {
-  kind: "need" | "offer";
-  title: string;
-  text: string;
-  reach: string | null;
-}
-
-const ASK_TITLE_LIMIT = 80;
-
-function titleFromWords(text: string): string {
-  if (text.length <= ASK_TITLE_LIMIT) {
-    return text;
-  }
-  const cut = text.slice(0, ASK_TITLE_LIMIT);
-  return cut.slice(0, Math.max(cut.lastIndexOf(" "), 1)).trim();
-}
-
-/**
- * The asks a project.md carries, in the owner's words. Each is a
- * `### Need: title` or `### Offer: title` heading, then its words, and an
- * optional `Reach:` line for who it hopes to reach. An older file's single
- * "Current ask" section becomes one need, titled by its first words.
- */
-export function projectAsksFromMarkdown(
-  markdown: string,
-): ProjectMarkdownAsk[] {
-  interface Block {
-    kind: "need" | "offer";
-    title: string | null;
-    lines: string[];
-  }
-  const blocks: Block[] = [];
-  let current: Block | null = null;
-  for (const raw of withoutBuffaloMetadata(markdown).split(/\r?\n/)) {
-    const line = raw.trim();
-    const heading = headingName(line);
-    const ask = /^#{3}\s+(need|offer):\s*(.+)$/i.exec(line);
-    if (ask?.[1] && ask[2]) {
-      current = {
-        kind: ask[1].toLowerCase() === "offer" ? "offer" : "need",
-        title: compact(stripInlineMarkdown(ask[2])),
-        lines: [],
-      };
-      blocks.push(current);
-    } else if (heading !== undefined) {
-      current =
-        heading === "current ask"
-          ? { kind: "need", title: null, lines: [] }
-          : null;
-      if (current) {
-        blocks.push(current);
-      }
-    } else if (current && line) {
-      current.lines.push(line);
-    }
-  }
-  return blocks.flatMap((block) => {
-    const reach = block.lines
-      .map((line) => /^reach:\s*(.+)$/i.exec(line)?.[1])
-      .find((value) => value !== undefined);
-    const text = compact(
-      stripInlineMarkdown(
-        block.lines.filter((line) => !/^reach:/i.test(line)).join(" "),
-      ),
-    );
-    const title = block.title ?? titleFromWords(text);
-    return title && text && !isProjectPlaceholder(text)
-      ? [
-          {
-            kind: block.kind,
-            title,
-            text,
-            reach: reach ? compact(stripInlineMarkdown(reach)) : null,
-          },
-        ]
-      : [];
-  });
-}
-
-export interface CreateProjectMarkdownOptions {
-  templateType?: ProjectTemplateType;
-  title?: string;
-  today?: string;
-}
-
-export function createProjectMarkdownTemplate(
-  options: CreateProjectMarkdownOptions = {},
-): string {
-  const templateType = options.templateType ?? "generic";
-  const template = projectTemplates[templateType];
-  const today = options.today ?? localDateString();
-
-  return [
-    `# ${compact(options.title) || "Untitled project"}`,
-    "",
-    "## Summary",
-    `Write one sentence explaining what this ${template.label.toLowerCase()} project does, who it is for, and what you did.`,
-    "",
-    "## What this shows",
-    "- Add one concrete contribution this project demonstrates.",
-    "- Add one outcome, decision, or learning signal.",
-    "",
-    "## Evidence",
-    "- Add a demo, repo, screenshot, doc, metric, deck, notebook, or other inspectable source.",
-    "",
-    "## Milestones",
-    `- ${today} - Created project record.`,
-    "",
-    "## Skills demonstrated",
-    "- Skill: concrete action or source that shows it.",
-    "",
-    ...template.sections.flatMap((section) => [
-      `## ${section}`,
-      "- Add the strongest specific detail.",
-      "",
-    ]),
-    "<!-- buffalo",
-    `template: ${templateType}`,
-    template.category ? `category: ${template.category}` : "category:",
-    "schema: project.md/v0.1",
-    "prompts:",
-    ...template.prompts.map((prompt) => `- ${prompt}`),
-    "buffalo -->",
-    "",
-  ].join("\n");
-}
-
-export function appendMilestoneMarkdown(
-  markdown: string,
-  milestone: Omit<ProjectMilestone, "id">,
-): string {
-  const line = bullet(
-    `${milestone.date} - ${milestone.title}${milestone.note ? `: ${milestone.note}` : ""}`,
-  );
-
-  return appendToSection(markdown, "Milestones", line);
-}
-
-export function appendEvidenceMarkdown(
-  markdown: string,
-  evidence: Pick<ProjectEvidence, "source" | "caption" | "milestoneId">,
-): string {
-  const caption = compact(evidence.caption);
-  const milestone = compact(evidence.milestoneId);
-  const suffix = [caption, milestone ? `milestone: ${milestone}` : ""]
-    .filter(Boolean)
-    .join(" - ");
-  const line = bullet(`${evidence.source}${suffix ? ` - ${suffix}` : ""}`);
-
-  return appendToSection(markdown, "Evidence", line);
-}
-
-function appendToSection(
-  markdown: string,
-  section: string,
-  line: string,
-): string {
-  const heading = `## ${section}`;
-  const lines = markdown.replace(/\s+$/u, "").split(/\r?\n/);
-  const start = lines.findIndex(
-    (candidate) => candidate.trim().toLowerCase() === heading.toLowerCase(),
-  );
-
-  if (start === -1) {
-    return `${lines.join("\n")}\n\n${heading}\n${line}\n`;
-  }
-
-  const nextHeading = lines.findIndex(
-    (candidate, index) => index > start && /^#{1,3}\s+/.test(candidate.trim()),
-  );
-  const insertAt = nextHeading === -1 ? lines.length : nextHeading;
-  const existingPlaceholder = lines.findIndex(
-    (candidate, index) =>
-      index > start &&
-      index < insertAt &&
-      /add (a|one|the|skills|latest)/i.test(candidate),
-  );
-
-  if (existingPlaceholder !== -1) {
-    lines.splice(existingPlaceholder, 1, line);
-  } else {
-    lines.splice(insertAt, 0, line);
-  }
-
-  return `${lines.join("\n")}\n`;
 }

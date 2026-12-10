@@ -262,28 +262,13 @@ export type EvidenceBindings = z.infer<typeof evidenceBindingsSchema>;
 export type Project = z.infer<typeof projectSchema>;
 
 export * from "./building";
-export * from "./projectModel";
-export * from "./agentDelegation";
-
-export * from "./ownerClient";
-
-export * from "./ownerTools";
 
 export * from "./projectText";
 
-export * from "./workEntryWrites";
-
-export * from "./workEntry";
-
-export * from "./velocity";
-
-export * from "./connections";
 export * from "./projectImport";
 export * from "./agentSkills";
 
 export * from "./jobPay";
-
-export * from "./mcpResponses";
 
 export * from "./discoverySearch";
 

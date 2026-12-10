@@ -1,18 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
-  CHECK_HISTORY,
-  checkLabel,
-  checkTrend,
+  checkKeySchema,
   cohortInterestSchema,
   cohortInterestSubmissionSchema,
   projectCreateInputSchema,
   projectResponseSchema,
   projectSchema,
-  projectCheckSchema,
   projectUpdateInputSchema,
   projectsResponseSchema,
   storedCheckSchema,
-  workEntrySchema,
+  workEntrySourceSchema,
 } from "./index";
 
 describe("shared schemas", () => {
@@ -32,41 +29,9 @@ describe("shared schemas", () => {
     ).toThrow();
   });
 
-  it("strips retired contribution ownership keys from WorkEntries", () => {
-    const parsed = workEntrySchema.parse({
-      id: "entry-1",
-      builderId: "builder-1",
-      source: "manual",
-      title: "Shipped a fix",
-      visibility: "private",
-      dateKey: "2026-08-25",
-      occurredAt: new Date("2026-08-25"),
-      createdAt: new Date("2026-08-25"),
-      projectId: "project-1",
-      externalProjectRefId: "external-1",
-      contributionRequestId: "request-1",
-      contributionStatus: "owner_requested",
-    });
-
-    expect(parsed).not.toHaveProperty("externalProjectRefId");
-    expect(parsed).not.toHaveProperty("contributionRequestId");
-    expect(parsed).not.toHaveProperty("contributionStatus");
-  });
-
-  it("keeps legacy raw-event references readable on stored WorkEntries", () => {
-    const parsed = workEntrySchema.parse({
-      id: "entry-legacy",
-      builderId: "builder-1",
-      source: "manual",
-      title: "Legacy stored work",
-      visibility: "private",
-      dateKey: "2026-08-25",
-      rawEventIds: ["rwe_retained"],
-      occurredAt: new Date("2026-08-25"),
-      createdAt: new Date("2026-08-25"),
-    });
-
-    expect(parsed.rawEventIds).toEqual(["rwe_retained"]);
+  it("names every provenance a WorkEntry write can carry", () => {
+    expect(workEntrySourceSchema.safeParse("manual").success).toBe(true);
+    expect(workEntrySourceSchema.safeParse("raw_event").success).toBe(false);
   });
 
   it("defaults project privacy to private and rejects invalid URLs", () => {
@@ -224,23 +189,11 @@ describe("checks from any skill", () => {
     measure: { value: 81 },
   };
 
-  it("accepts a skill's own key, names the column, and refuses keys that can't be a column", () => {
-    const parsed = projectCheckSchema.parse(check);
+  it("accepts a skill's own key and refuses keys that can't be a column", () => {
+    const parsed = storedCheckSchema.parse(check);
     expect(parsed.measure).toEqual({ value: 81, unit: "", better: "higher" });
-    expect(checkLabel({ analysis: "search", label: "Search" })).toBe("Search");
-    expect(checkLabel({ analysis: "rivals" })).toBe("Rivals");
-    expect(checkLabel({ analysis: "uptime" })).toBe("uptime");
-    expect(projectCheckSchema.safeParse({ ...check, analysis: "Search Score" }).success).toBe(false);
-  });
-
-  it("draws the trend from earlier runs plus the latest, oldest first, at most twelve", () => {
-    const history = Array.from({ length: 14 }, (_, i) => ({
-      value: 50 + i,
-      runAt: new Date(Date.UTC(2026, 9, 20 + i)).toISOString(),
-    }));
-    const trend = checkTrend(storedCheckSchema.parse({ ...check, history }));
-    expect(trend).toHaveLength(CHECK_HISTORY);
-    expect(trend.at(-1)).toEqual({ value: 81, runAt: check.runAt });
-    expect(trend[0]?.value).toBe(53);
+    expect(parsed.history).toEqual([]);
+    expect(checkKeySchema.safeParse("a11y").success).toBe(true);
+    expect(checkKeySchema.safeParse("Search Score").success).toBe(false);
   });
 });

@@ -5,6 +5,7 @@ import {
   createAuthenticatedFetch,
   createHttpProjectReadRepository,
 } from "./index";
+import { hostedRequestError } from "./hosted";
 
 describe("HTTP project read repository", () => {
   it("aborts a hosted request after the configured deadline", async () => {
@@ -134,5 +135,35 @@ describe("scan creation contract", () => {
     expect(input.name.length).toBeLessThanOrEqual(120);
     expect(input.name.startsWith("t")).toBe(true);
     expect(input.line?.length).toBeLessThan(400);
+  });
+});
+
+function response(status: number, headers: Record<string, string> = {}) {
+  return {
+    status,
+    headers: { get: (name: string) => headers[name] ?? null },
+  };
+}
+
+describe("hostedRequestError", () => {
+  it("recognizes a firewall response before treating 429 as rate limiting", () => {
+    const error = hostedRequestError(
+      response(429, { "x-vercel-mitigated": "challenge" }),
+      "load projects",
+    );
+
+    expect(error.kind).toBe("firewall");
+    expect(error.status).toBe(429);
+  });
+
+  it("classifies auth and server failures for adapter callers", () => {
+    expect(hostedRequestError(response(401), "save work").kind).toBe(
+      "unauthorized",
+    );
+    expect(hostedRequestError(response(503), "save work").kind).toBe("server");
+    expect(hostedRequestError(response(429), "save work").kind).toBe(
+      "rate_limited",
+    );
+    expect(hostedRequestError(response(418), "save work").kind).toBe("unknown");
   });
 });

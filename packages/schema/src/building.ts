@@ -66,3 +66,20 @@ export interface OwnedRecord {
 }
 export const publicationSchema = z.enum(["draft", "published", "withdrawn"]);
 export const revisionInputSchema = z.number().int().min(0);
+
+/** Where a piece of work came from: a write's provenance, which sets its trust. */
+export const workEntrySourceSchema = z.enum([
+  "github_commit",
+  "github_release",
+  "github_pr",
+  "github_issue",
+  "manual",
+  "mcp",
+  "cli",
+  "agent",
+  "rss",
+  "webhook",
+  "calendar",
+  "linear",
+]);
+export type WorkEntrySource = z.infer<typeof workEntrySourceSchema>;

@@ -1,6 +1,7 @@
-import { densityRubric } from "@buffalo/density";
 import { projectExamples, projectTemplates } from "@buffalo/projectmd";
 import { projectJsonSchema } from "@buffalo/schema";
+
+import { densityRubric } from "./projectIntake.js";
 
 export const buffaloMcpPackage = {
   name: "buffalo-projects-mcp",

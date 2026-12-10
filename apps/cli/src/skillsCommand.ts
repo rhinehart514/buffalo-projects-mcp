@@ -6,7 +6,9 @@
 // Reads only the name, description and (optionally) `posts: [seo, a11y]` from
 // each SKILL.md frontmatter, in ~/.claude/skills, ~/.agents/skills and this
 // repository's .claude/skills. The instructions below the frontmatter are never
-// read, so never sent. Each source's list replaces the one before it.
+// read, so never sent. Sync needs an agent's own key (`bpk_…`): the skills go on
+// that agent, replacing the ones it sent before. List shows every agent on your
+// projects and the skills each one reported.
 
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -18,7 +20,7 @@ import { promisify } from "node:util";
 import { createAuthenticatedFetch } from "@buffalo/project-client";
 import { repoFromRemote } from "@buffalo/scanner";
 import {
-  agentSkillsResponseSchema,
+  crewAgentSkillsSchema,
   type AgentSkill,
   type AgentSkillSource,
 } from "@buffalo/schema";
@@ -366,74 +368,54 @@ async function syncSkills(
     });
   }
   const live = await session(options);
-  if (isAgentKey(live.token)) {
-    // An agent's own key: its skills go on the record, where people run them.
-    const response = await live.fetch("/api/agent-keys/self/skills", {
-      method: "PUT",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ skills: recordSkills(found) }),
+  if (!isAgentKey(live.token)) {
+    throw new CliActionError({
+      error: "Syncing agent skills needs an agent key.",
+      next: "Skills belong to one agent. Connect with that agent's own key (bpk_…) and run this again.",
     });
-    if (!response.ok) {
-      throw hostedActionError(response, "sync your agent skills", live.baseUrl);
-    }
-    const count = recordSkills(found).length;
-    if (options.json) {
-      printJson({ ok: true, record: true, count });
-    } else {
-      console.log(`✓ ${plural(count)} on the record`);
-      console.log("People on your projects can now run them across projects.");
-    }
-    return 0;
   }
-  for (const part of found) {
-    const response = await live.fetch("/api/agent-skills", {
-      method: "PUT",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(part),
-    });
-    if (!response.ok) {
-      throw hostedActionError(response, "sync your agent skills", live.baseUrl);
-    }
+  // An agent's own key: its skills go on the record, where people run them.
+  const response = await live.fetch("/api/agent-keys/self/skills", {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ skills: recordSkills(found) }),
+  });
+  if (!response.ok) {
+    throw hostedActionError(response, "sync your agent skills", live.baseUrl);
   }
+  const count = recordSkills(found).length;
   if (options.json) {
-    printJson({
-      ok: true,
-      sources: found.map((part) => ({
-        source: part.source,
-        count: part.skills.length,
-      })),
-    });
+    printJson({ ok: true, record: true, count });
   } else {
-    for (const part of found) {
-      console.log(`✓ ${part.source}  ${plural(part.skills.length)}`);
-    }
-    console.log("Your team sees them on /app/team.");
+    console.log(`✓ ${plural(count)} on the record`);
+    console.log("People on your projects can now run them across projects.");
   }
   return 0;
 }
 
 async function listSkills(options: CliOptions): Promise<number> {
   const live = await session(options);
-  const response = await live.fetch("/api/agent-skills");
+  const response = await live.fetch("/api/projects/crew");
   if (!response.ok) {
     throw hostedActionError(response, "read your agent skills", live.baseUrl);
   }
-  const { sources } = agentSkillsResponseSchema.parse(await response.json());
+  const { agents } = crewAgentSkillsSchema.parse(await response.json());
+  const withSkills = agents.filter((agent) => agent.skills.length > 0);
   if (options.json) {
-    printJson({ ok: true, sources });
+    printJson({ ok: true, agents: withSkills });
     return 0;
   }
-  if (sources.length === 0) {
-    console.log("No agent skills yet. Run `buffalo skills sync`.");
-    return 0;
-  }
-  for (const part of sources) {
+  if (withSkills.length === 0) {
     console.log(
-      `${part.source}  ${plural(part.skills.length)}  synced ${part.syncedAt.slice(0, 10)}`,
+      "No agent skills yet. Run `buffalo skills sync` with an agent's own key.",
     );
-    for (const skill of part.skills) {
+    return 0;
+  }
+  for (const agent of withSkills) {
+    console.log(`${agent.label}  ${plural(agent.skills.length)}`);
+    for (const skill of agent.skills) {
       console.log(
-        `  ${skill.name}${skill.posts.length > 0 ? `  → ${skill.posts.join(", ")}` : ""}`,
+        `  ${skill.name}${skill.description ? `  ${skill.description}` : ""}`,
       );
     }
   }

@@ -4,7 +4,6 @@ import { homedir } from "node:os";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
-import type { ProjectSyncState } from "@buffalo/core/sync";
 import {
   createAuthenticatedFetch,
   createHttpProjectReadRepository,
@@ -19,6 +18,23 @@ import {
   type BuffaloConfig,
   type CliOptions,
 } from "./cliOptions.js";
+
+/** The folder's .buffalo/state.json: which project it is and its last sync. */
+interface ProjectSyncState {
+  projectId: string;
+  syncState:
+    | "missing"
+    | "untracked"
+    | "local-only"
+    | "remote-only"
+    | "synced"
+    | "diverged";
+  lastPushedHash: string | null;
+  lastPulledHash?: string | null;
+  localHash: string | null;
+  remotePath?: string;
+  remoteHash?: string | null;
+}
 
 const execFileAsync = promisify(execFile);
 const keychainService = "buffalo-cli";

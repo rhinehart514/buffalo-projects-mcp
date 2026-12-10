@@ -18,15 +18,9 @@ importers:
         specifier: 1.4.0
         version: 1.4.0
     devDependencies:
-      '@buffalo/core':
-        specifier: workspace:*
-        version: link:../../packages/core
       '@buffalo/project-client':
         specifier: workspace:*
         version: link:../../packages/project-client
-      '@buffalo/projectmd':
-        specifier: workspace:*
-        version: link:../../packages/projectmd
       '@buffalo/scanner':
         specifier: workspace:*
         version: link:../../packages/scanner
@@ -58,12 +52,6 @@ importers:
         specifier: ^4.6.6
         version: 4.6.7
     devDependencies:
-      '@buffalo/core':
-        specifier: workspace:*
-        version: link:../../packages/core
-      '@buffalo/density':
-        specifier: workspace:*
-        version: link:../../packages/density
       '@buffalo/project-client':
         specifier: workspace:*
         version: link:../../packages/project-client
@@ -91,44 +79,6 @@ importers:
       typescript:
         specifier: ~5.8.2
         version: 5.8.3
-
-  packages/core:
-    dependencies:
-      '@buffalo/density':
-        specifier: workspace:*
-        version: link:../density
-      '@buffalo/projectmd':
-        specifier: workspace:*
-        version: link:../projectmd
-      '@buffalo/schema':
-        specifier: workspace:*
-        version: link:../schema
-    devDependencies:
-      '@types/node':
-        specifier: ^24.0.0
-        version: 24.19.5
-      typescript:
-        specifier: ~5.8.2
-        version: 5.8.3
-      vitest:
-        specifier: ^3.2.4
-        version: 3.2.7(@types/node@24.19.5)(tsx@4.23.15)
-
-  packages/density:
-    dependencies:
-      '@buffalo/schema':
-        specifier: workspace:*
-        version: link:../schema
-    devDependencies:
-      '@types/node':
-        specifier: ^24.0.0
-        version: 24.19.5
-      typescript:
-        specifier: ~5.8.2
-        version: 5.8.3
-      vitest:
-        specifier: ^3.2.4
-        version: 3.2.7(@types/node@24.19.5)(tsx@4.23.15)
 
   packages/project-client:
     dependencies:

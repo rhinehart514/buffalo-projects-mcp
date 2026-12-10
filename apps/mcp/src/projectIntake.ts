@@ -1,18 +1,99 @@
-import { inferProjectEvidenceType } from "@buffalo/schema";
-import { scoreProjectDensity, type DensityReport } from "@buffalo/density";
+// Local project intake behind buffalo.draft_project, buffalo.suggest_evidence
+// and the buffalo://rubric resource. Pure: no I/O, no hosted calls.
 import {
   localDateString,
-  projectMarkdownLineHint,
   projectFromMarkdown,
   projectTemplates,
   projectToMarkdown,
 } from "@buffalo/projectmd";
 import {
+  inferProjectEvidenceType,
   projectSchema,
   type Project,
   type ProjectEvidence,
+  type ProjectHintDimension,
   type ProjectTemplateType,
 } from "@buffalo/schema";
+
+/** What a reviewer looks for in a project record, served as buffalo://rubric. */
+export const densityRubric = [
+  {
+    id: "clarity",
+    label: "Clarity",
+    question: "Can a reviewer understand the project quickly?",
+    points: 15,
+    strength: "Clear summary",
+    gap: "Add a specific summary of what was built and why it matters.",
+    suggestedFix:
+      "Write one sentence explaining what the project does, who it is for, and what you did.",
+  },
+  {
+    id: "evidence",
+    label: "Evidence",
+    question: "Can someone inspect that the work exists?",
+    points: 20,
+    strength: "Inspectable source",
+    gap: "Add live work, a repository, screenshot, deck, notebook, or doc.",
+    suggestedFix:
+      "Add the strongest inspectable source: demo, screenshot, repo, doc, file, metric, or project link.",
+  },
+  {
+    id: "outcomes",
+    label: "Outcomes",
+    question: "Did the work produce a signal or outcome?",
+    points: 20,
+    strength: "Proof-backed claims",
+    gap: "Add proof statements that explain what the project demonstrates.",
+    suggestedFix:
+      "Add one outcome, even if small: first user, demo shown, feedback received, issue solved, time saved, or lesson learned.",
+  },
+  {
+    id: "skills",
+    label: "Skills",
+    question: "Are skills backed by evidence?",
+    points: 15,
+    strength: "Skills tied to evidence",
+    gap: "Tie skills to concrete evidence, not just tags.",
+    suggestedFix:
+      "For each skill, attach a project action or artifact that shows it.",
+  },
+  {
+    id: "specificity",
+    label: "Specificity",
+    question: "Are claims concrete?",
+    points: 10,
+    strength: "Project type is legible",
+    gap: "Choose a category so reviewers know how to read the work.",
+    suggestedFix:
+      "Replace broad claims with concrete contribution: what you did, what changed, and how you know.",
+  },
+  {
+    id: "recency",
+    label: "Recency",
+    question: "Does the work look alive or at least clearly dated?",
+    points: 10,
+    strength: "Recent work is dated",
+    gap: "Add a milestone or update describing what changed most recently.",
+    suggestedFix: "Add a milestone describing what changed most recently.",
+  },
+  {
+    id: "recency",
+    label: "Recency",
+    question: "Does the work look alive or at least clearly dated?",
+    points: 10,
+    strength: "Recent enough to trust",
+    gap: "Update the project so viewers know it is still alive.",
+    suggestedFix: "Add a dated milestone or recent artifact.",
+  },
+] as const satisfies readonly {
+  id: ProjectHintDimension;
+  label: string;
+  question: string;
+  points: number;
+  strength: string;
+  gap: string;
+  suggestedFix: string;
+}[];
 
 export interface DraftProjectInput {
   description: string;
@@ -26,11 +107,6 @@ export interface DraftProjectResult {
   project: Project;
   markdown: string;
   prompts: string[];
-}
-
-export interface CheckDensityInput {
-  project?: Project;
-  markdown?: string;
 }
 
 export interface EvidenceSuggestion {
@@ -67,7 +143,7 @@ function extractUrls(value: string): string[] {
 }
 
 function projectFromInput(
-  input: CheckDensityInput | SuggestEvidenceInput,
+  input: SuggestEvidenceInput,
 ): Project {
   if (input.project) {
     return projectSchema.parse(input.project);
@@ -131,31 +207,6 @@ export function draftProject(input: DraftProjectInput): DraftProjectResult {
     project,
     markdown: projectToMarkdown(project),
     prompts: template.prompts,
-  };
-}
-
-export function checkDensity(input: CheckDensityInput): DensityReport {
-  const report = scoreProjectDensity(projectFromInput(input));
-
-  if (!input.markdown) {
-    return report;
-  }
-
-  const dimensions = report.dimensions.map((dimension) => ({
-    ...dimension,
-    gaps: dimension.gaps.map((gap) => ({
-      ...gap,
-      line:
-        gap.line ??
-        projectMarkdownLineHint(input.markdown ?? "", gap.dimension),
-    })),
-  }));
-  const gapItems = dimensions.flatMap((dimension) => dimension.gaps);
-
-  return {
-    ...report,
-    dimensions,
-    gapItems,
   };
 }
 

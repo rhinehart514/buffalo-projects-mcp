@@ -28,14 +28,8 @@
     ],
     "baseUrl": ".",
     "paths": {
-      "@buffalo/core/*": [
-        "packages/core/src/*"
-      ],
       "@buffalo/scanner": [
         "packages/scanner/src/index.ts"
-      ],
-      "@buffalo/density": [
-        "packages/density/src/index.ts"
       ],
       "@buffalo/projectmd": [
         "packages/projectmd/src/index.ts"

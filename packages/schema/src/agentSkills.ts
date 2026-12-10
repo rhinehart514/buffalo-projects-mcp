@@ -24,32 +24,18 @@ export const agentSkillSchema = z.object({
 });
 export type AgentSkill = z.infer<typeof agentSkillSchema>;
 
-/** `PUT /api/agent-skills`: the whole list for one source, replacing the last. */
-export const putAgentSkillsSchema = z.object({
-  source: agentSkillSourceSchema,
-  skills: z.array(agentSkillSchema).max(300),
-});
-export type PutAgentSkills = z.infer<typeof putAgentSkillsSchema>;
-
-/** One source's list as stored. */
-export const storedAgentSkillsSchema = putAgentSkillsSchema.extend({
-  syncedAt: z.string().datetime(),
-});
-export type StoredAgentSkills = z.infer<typeof storedAgentSkillsSchema>;
-
-/** What the owner's list and the CLI's `skills list` return. */
-export const agentSkillsResponseSchema = z.looseObject({
-  sources: z.array(
+/**
+ * What `GET /api/projects/crew` says about agents, as the CLI's `skills list`
+ * reads it: each agent on your projects, by its key's name, and the skills it
+ * reported from its own key.
+ */
+export const crewAgentSkillsSchema = z.looseObject({
+  agents: z.array(
     z.looseObject({
-      source: z.string(),
-      syncedAt: z.string(),
+      label: z.string(),
+      lastUsedAt: z.string().nullable(),
       skills: z.array(
-        z.looseObject({
-          name: z.string(),
-          description: z.string(),
-          hash: z.string(),
-          posts: z.array(z.string()),
-        }),
+        z.looseObject({ name: z.string(), description: z.string() }),
       ),
     }),
   ),

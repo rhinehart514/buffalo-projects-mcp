@@ -1,7 +1,8 @@
 import { buffaloResourceUris, buffaloResources } from "./constants.js";
-import { densityRubric } from "@buffalo/density";
 import { examplesForTemplate, projectTemplates } from "@buffalo/projectmd";
 import { projectJsonSchema } from "@buffalo/schema";
+
+import { densityRubric } from "./projectIntake.js";
 
 export type BuffaloResource =
   | typeof projectJsonSchema

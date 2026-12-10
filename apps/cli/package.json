@@ -37,9 +37,7 @@
     "@clack/prompts": "1.4.0"
   },
   "devDependencies": {
-    "@buffalo/core": "workspace:*",
     "@buffalo/scanner": "workspace:*",
-    "@buffalo/projectmd": "workspace:*",
     "@buffalo/project-client": "workspace:*",
     "@buffalo/schema": "workspace:*",
     "@types/node": "^24.0.0",

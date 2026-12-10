@@ -1,5 +1,4 @@
 import { repoFromRemote } from "@buffalo/scanner";
-import type { JsonParser } from "@buffalo/schema";
 // `buffalo work`: take work handed to you on the project record and do it
 // with the agent already on this machine.
 //
@@ -39,6 +38,7 @@ import {
   recordSourceSchema,
   type Actor,
   type BoundarySurface,
+  type JsonParser,
 } from "@buffalo/schema";
 
 const run = promisify(execFile);

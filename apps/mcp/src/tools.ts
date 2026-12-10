@@ -12,7 +12,7 @@ import {
   draftProject,
   suggestEvidence,
   type DraftProjectInput,
-} from "@buffalo/core/projects";
+} from "./projectIntake.js";
 import { scanCodebase } from "@buffalo/scanner";
 import { z } from "zod";
 

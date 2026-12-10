@@ -2,6 +2,9 @@ import { z } from "zod";
 
 import { agentSkillSchema } from "./agentSkills";
 
+/** Anything that parses a JSON body into T: a zod schema, read without zod. */
+export type JsonParser<T> = Pick<z.ZodType<T>, "parse">;
+
 /**
  * The project record: one Project id that people and agents share. Sources
  * attach to it, Events record what happened, Loops hold what is still open.

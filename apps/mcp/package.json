@@ -42,9 +42,7 @@
     "zod": "^4.6.6"
   },
   "devDependencies": {
-    "@buffalo/core": "workspace:*",
     "@buffalo/scanner": "workspace:*",
-    "@buffalo/density": "workspace:*",
     "@buffalo/projectmd": "workspace:*",
     "@buffalo/project-client": "workspace:*",
     "@buffalo/schema": "workspace:*",

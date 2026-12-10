@@ -1,11 +1,8 @@
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import {
   buffaloPrompts,
   buffaloTools,
   readBuffaloResource,
 } from "./index.js";
-import { runHttpServer } from "./http.js";
 import { createServer, type IncomingMessage } from "node:http";
 import type { AddressInfo } from "node:net";
 
@@ -246,123 +243,6 @@ const added = await buffaloTools["buffalo.add_projects"].handler({
 const ignored = await buffaloTools["buffalo.ignore_projects"].handler({
   keys: [inventory.candidates[0]!.sourceKey],
 });
-// Boot the real HTTP entrypoint, drive it with a real MCP client over
-// Streamable-HTTP, and prove: (1) the server boots and accepts a live MCP
-// session; (2) the /health probe answers; (3) auth is enforced per request —
-// the builder token rides the Authorization header and is forwarded to the
-// hosted API, so a hosted tool call routed through HTTP returns the same data
-// as the in-process path. Point the HTTP server's hosted base URL at the smoke
-// hosted server so the round-trip is verifiable without the network.
-process.env["BUFFALO_BASE_URL"] = hostedBaseUrl;
-delete process.env["BUFFALO_TOKEN"]; // force header-based per-request auth
-const httpPort = 31947;
-process.env["PORT"] = String(httpPort);
-process.env["HOST"] = "127.0.0.1";
-const bootedHttpServer = await runHttpServer();
-const httpUrl = `http://127.0.0.1:${httpPort}`;
-
-// Health probe answers without auth.
-const healthResponse = await fetch(`${httpUrl}/health`);
-// SAFETY: the local smoke server emits this fixed health response contract.
-const health = (await healthResponse.json()) as {
-  ok?: boolean;
-  transport?: string;
-};
-assert(
-  healthResponse.status === 200 &&
-    health.ok === true &&
-    health.transport === "streamable-http",
-  "HTTP transport health check reports a live streamable-http server",
-);
-
-// Missing credentials are rejected before any MCP work.
-const unauthInit = await fetch(`${httpUrl}/mcp`, {
-  method: "POST",
-  headers: {
-    "content-type": "application/json",
-    accept: "application/json, text/event-stream",
-  },
-  body: JSON.stringify({
-    jsonrpc: "2.0",
-    id: 1,
-    method: "initialize",
-    params: {
-      protocolVersion: "2025-06-18",
-      capabilities: {},
-      clientInfo: { name: "smoke", version: "0.0.0" },
-    },
-  }),
-});
-assert(
-  unauthInit.status === 401,
-  "HTTP transport rejects MCP requests without a builder token",
-);
-
-// A real MCP client connects over Streamable-HTTP with the builder token on the
-// Authorization header, lists tools, and calls a hosted tool end to end.
-const httpTransport = new StreamableHTTPClientTransport(
-  new URL(`${httpUrl}/mcp`),
-  {
-    requestInit: {
-      headers: { authorization: "Bearer bp_smoke" },
-    },
-  },
-);
-const httpClient = new Client({ name: "smoke-http-client", version: "0.0.0" });
-await httpClient.connect(httpTransport);
-
-const httpTools = await httpClient.listTools();
-assert(
-  httpTools.tools.some((tool) => tool.name === "buffalo.list_projects"),
-  "HTTP transport advertises the hosted tools over a real session",
-);
-
-// The token from the Authorization header must reach the hosted API: this tool
-// has no `token` argument, so it can only succeed if per-request auth flowed
-// through the async request context to the hosted fetch.
-const httpListProjects = await httpClient.callTool({
-  name: "buffalo.list_projects",
-  arguments: {},
-});
-const httpListText = Array.isArray(httpListProjects.content)
-  ? httpListProjects.content
-      .filter(
-        (block): block is { type: "text"; text: string } =>
-          block.type === "text",
-      )
-      .map((block) => block.text)
-      .join("\n")
-  : "";
-assert(
-  httpListText.includes("project(s) on your Buffalo page") ||
-    httpListText.includes('"projects"'),
-  "HTTP transport forwards the per-request builder token to the hosted API",
-);
-
-// auth_status over HTTP reports the token came from the HTTP session, not env.
-const httpAuthStatus = await httpClient.callTool({
-  name: "buffalo.auth_status",
-  arguments: {},
-});
-const httpAuthText = Array.isArray(httpAuthStatus.content)
-  ? httpAuthStatus.content
-      .filter(
-        (block): block is { type: "text"; text: string } =>
-          block.type === "text",
-      )
-      .map((block) => block.text)
-      .join("\n")
-  : "";
-assert(
-  httpAuthText.includes('"tokenSource": "http-session"'),
-  "HTTP transport auth_status attributes the token to the HTTP session",
-);
-
-await httpClient.close();
-await new Promise<void>((resolve) => {
-  bootedHttpServer.close(() => resolve());
-});
-
 hostedServer.close();
 
 assert(listed.projects.length >= 1, "list_projects returned hosted projects");

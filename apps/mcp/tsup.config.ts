@@ -1,10 +1,7 @@
 import { defineConfig } from "tsup";
 
 export default defineConfig({
-  // http.ts is a second entry (the Streamable-HTTP transport) so it emits
-  // dist/http.js for index.ts's lazy `import("./http.js")`. Keeping it a
-  // separate chunk means the default stdio path never loads the HTTP stack.
-  entry: { index: "src/index.ts", http: "src/http.ts" },
+  entry: { index: "src/index.ts" },
   format: ["esm"],
   platform: "node",
   target: "node18",

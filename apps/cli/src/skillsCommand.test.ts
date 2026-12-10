@@ -217,6 +217,64 @@ describe("buffalo skills sync with an agent's key", () => {
     expect(sent[0]?.body).not.toContain("Secret steps");
   });
 
+  it("refuses a person's token in plain words and sends nothing", async () => {
+    vi.stubEnv("BUFFALO_TOKEN", "a-person-session-token");
+    const fetchSpy = vi.fn();
+    vi.stubGlobal("fetch", fetchSpy);
+    await expect(
+      skillsCommand(
+        "sync",
+        ["skills", "sync", "--json", "--dir", root],
+        parseOptions(["--json"]),
+      ),
+    ).rejects.toThrow("Syncing agent skills needs an agent key.");
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("lists each agent's reported skills from the crew", async () => {
+    vi.stubEnv("BUFFALO_TOKEN", "bpk_koda01.secretsecretsecretsecret");
+    const paths: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+        paths.push(new URL(new Request(input, init).url).pathname);
+        return Response.json({
+          people: [],
+          groups: [],
+          agents: [
+            {
+              holderId: "u1",
+              label: "Koda",
+              lastUsedAt: null,
+              queued: 0,
+              skills: [{ name: "seo", description: "Audits a site." }],
+            },
+            {
+              holderId: "u1",
+              label: "Quiet",
+              lastUsedAt: null,
+              queued: 0,
+              skills: [],
+            },
+          ],
+        });
+      }),
+    );
+    const code = await skillsCommand(
+      "list",
+      ["skills", "list", "--json"],
+      parseOptions(["--json"]),
+    );
+    expect(code).toBe(0);
+    expect(paths).toEqual(["/api/projects/crew"]);
+    expect(console.log).toHaveBeenCalledWith(
+      expect.stringContaining('"label": "Koda"'),
+    );
+    expect(console.log).not.toHaveBeenCalledWith(
+      expect.stringContaining('"label": "Quiet"'),
+    );
+  });
+
   it("keeps the first skill of a name across sources", () => {
     const skill = (name: string, description: string) => ({
       name,
