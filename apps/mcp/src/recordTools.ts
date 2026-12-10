@@ -50,6 +50,13 @@ const changesReadSchema = z.object({
   more: z.boolean(),
 });
 
+/** The team board, checked only for its shape: it rides along as the route gave it. */
+const boardReadSchema = z.looseObject({
+  lanes: z.array(z.json()),
+  items: z.array(z.json()),
+  money: z.json(),
+});
+
 const loopsSchema = z.looseObject({
   openLoops: z.array(z.looseObject({ id: z.string() })).default([]),
 });
@@ -223,7 +230,7 @@ export function registerRecordTools(
     name: "buffalo.project",
     title: "Read one project's brief",
     readOnly: true,
-    description: `One project's brief first: what it is, what you may touch (Free, Free with undo, Ask first, Never) and what's left before its next stage, with its version. Then its state, sources, open loops (with ids you can claim), latest events, and joinAsks: people who asked to work on it, whom only a person on the project adds, on the site. Read it before working on a project; your writes carry this version. Pass since (the changesCursor from your last read) to get changes: everything recorded after it, oldest first, each with when, its kind, who did it, a summary, its data, its source and when that source last stood behind it. Keep the returned changesCursor for next time. Changes from the last minute can come again with the same id, so a slow write is never skipped: skip ids you already handled. ${RECORD_RULE}`,
+    description: `One project's brief first: what it is, what you may touch (Free, Free with undo, Ask first, Never) and what's left before its next stage, with its version. Then its state, sources, open loops (with ids you can claim), latest events, board (each person's week, last done and Next, who holds what, and the funding open to it), and joinAsks: people who asked to work on it, whom only a person on the project adds, on the site. Read it before working on a project; your writes carry this version. Pass since (the changesCursor from your last read) to get changes: everything recorded after it, oldest first, each with when, its kind, who did it, a summary, its data, its source and when that source last stood behind it. Keep the returned changesCursor for next time. Changes from the last minute can come again with the same id, so a slow write is never skipped: skip ids you already handled. ${RECORD_RULE}`,
     schema: z
       .object({
         projectId: projectIdInputSchema,
@@ -233,7 +240,7 @@ export function registerRecordTools(
     handler: async ({ projectId, since }) => {
       const brief = await briefs.read(projectId);
       const changesPath = `/api/projects/${projectId}/changes${since ? `?since=${encodeURIComponent(since)}` : ""}`;
-      const [record, changes] = await Promise.all([
+      const [record, changes, board] = await Promise.all([
         call(`/api/projects/${projectId}`, "read the project"),
         since
           ? call(changesPath, "read the changes").then((raw) =>
@@ -244,12 +251,18 @@ export function registerRecordTools(
               (raw) => changesReadSchema.safeParse(raw).data ?? null,
               () => null,
             ),
+        // The board rides along; a missed one never blocks reading the brief.
+        call(`/api/projects/${projectId}/board`, "read the board").then(
+          (raw) => (boardReadSchema.safeParse(raw).success ? raw : null),
+          () => null,
+        ),
       ]);
       const read = {
         briefVersion: brief.version,
         brief: brief.markdown,
         changesCursor: changes?.cursor ?? null,
         record,
+        board,
       };
       return since && changes
         ? { ...read, changes: changes.changes, moreChanges: changes.more }

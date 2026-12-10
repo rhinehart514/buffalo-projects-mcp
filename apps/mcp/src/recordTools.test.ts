@@ -195,6 +195,49 @@ describe("project record tools", () => {
     expect(text.indexOf("briefVersion")).toBeLessThan(text.indexOf("record"));
   });
 
+  it("carry the team board in buffalo.project, and never block on it", async () => {
+    vi.stubEnv("BUFFALO_PROJECT_RECORD", "1");
+    vi.stubEnv("BUFFALO_TOKEN", "bpk_koda01.secretsecretsecretsecret");
+    vi.stubEnv("BUFFALO_API_URL", "https://buffaloprojects.com");
+    let boardUp = true;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+        const path = new URL(new Request(input, init).url).pathname;
+        if (path === "/api/projects/p1/brief") {
+          return Response.json({ version: 7, markdown: "# P1" });
+        }
+        if (path === "/api/projects/p1/board") {
+          return boardUp
+            ? Response.json({
+                projectId: "p1",
+                lanes: [{ key: "maya", name: "Maya Ortiz", you: false }],
+                items: [],
+                money: { open: 2, tiles: [] },
+              })
+            : Response.json({ error: "down" }, { status: 503 });
+        }
+        return Response.json({ project: { id: "p1" }, openLoops: [] });
+      }),
+    );
+    const read = () =>
+      withClient((client) =>
+        client.callTool({
+          name: "buffalo.project",
+          arguments: { projectId: "p1" },
+        }),
+      );
+    const withBoard = await read();
+    expect(withBoard.isError).toBeFalsy();
+    expect(JSON.stringify(withBoard.content)).toContain("Maya Ortiz");
+    boardUp = false;
+    const without = await read();
+    expect(without.isError).toBeFalsy();
+    const text = JSON.stringify(without.content);
+    expect(text).toContain('\\"briefVersion\\": 7');
+    expect(text).toContain('\\"board\\": null');
+  });
+
   it("hand back the new brief when it changed mid-work, writing nothing", async () => {
     vi.stubEnv("BUFFALO_PROJECT_RECORD", "1");
     vi.stubEnv("BUFFALO_TOKEN", "bpk_koda01.secretsecretsecretsecret");

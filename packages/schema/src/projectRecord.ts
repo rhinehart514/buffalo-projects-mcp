@@ -352,6 +352,8 @@ export const eventKindSchema = z.enum([
   "project",
   /** A person sent an application; the record keeps it so nobody sends it twice. */
   "submission",
+  /** What one person on a project says they'll do next, in their own words. */
+  "next",
 ]);
 export type EventKind = z.infer<typeof eventKindSchema>;
 
@@ -448,6 +450,9 @@ export const EVENT_KIND_RULES: Readonly<Record<EventKind, EventKindRule>> = {
   },
   // Recorded after a person submitted, by them or their agent; never a send.
   submission: { writers: ["person", "agent"], publishable: false },
+  // Each person's own line for the week: only they write it, the newest
+  // replaces the last, and it never reaches a share link or the Stage.
+  next: { writers: ["person"], supersedes: true, publishable: false },
 };
 
 /** Kind-specific data. Kinds not listed carry no data. */
