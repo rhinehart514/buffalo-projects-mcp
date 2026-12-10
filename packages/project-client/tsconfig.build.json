@@ -3,7 +3,6 @@
   "compilerOptions": {
     "baseUrl": "../..",
     "paths": {
-      "@buffalo/core/sync": ["packages/core/dist/sync.d.ts"],
       "@buffalo/schema": ["packages/schema/dist/index.d.ts"]
     },
     "declaration": true,

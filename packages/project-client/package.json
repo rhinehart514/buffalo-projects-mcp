@@ -16,11 +16,10 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
-    "@buffalo/core": "workspace:*",
     "@buffalo/schema": "workspace:*"
   },
   "devDependencies": {
-    "@types/node": "^22.19.15",
+    "@types/node": "^24.0.0",
     "typescript": "~5.8.2"
   }
 }

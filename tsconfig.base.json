@@ -49,9 +49,6 @@
       "@buffalo/schema/*": [
         "packages/schema/src/*"
       ],
-      "@buffalo/ui": [
-        "packages/ui/src/index.ts"
-      ],
       "buffalo-projects-mcp/servers": [
         "apps/mcp/src/servers.ts"
       ]

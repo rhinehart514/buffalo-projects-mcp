@@ -9,12 +9,10 @@ export default defineConfig({
   // self-contained on a stranger's machine; real npm deps (@clack/prompts)
   // stay external and install normally.
   noExternal: [/^@buffalo\//],
-  // Code-split so the lazy `import("@buffalo/ui")` in `buffalo preview`
-  // becomes a separate chunk — react-dom stays out of the main bin.
   splitting: true,
   // Shebang first, then a real `require` via createRequire so bundled CJS
-  // deps (react-dom/server inside @buffalo/ui) can require() node builtins
-  // from an ESM bundle. The source no longer carries its own shebang.
+  // deps can require() node builtins from an ESM bundle. The source no
+  // longer carries its own shebang.
   banner: {
     js: [
       "#!/usr/bin/env node",
