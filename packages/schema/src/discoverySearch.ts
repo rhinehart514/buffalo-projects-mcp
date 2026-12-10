@@ -242,6 +242,12 @@ export const searchJobsMcpInputSchema = z
       .describe(
         '"summary" (default) leaves out each job\'s facts (the posting quotes behind experience, licenses, skills, benefits), which make long lists too big for some clients; title, employer, pay, attributes, source and links stay. "full" includes them, as get_job does for one job.',
       ),
+    coverageDetail: z
+      .enum(["full", "compact"])
+      .default("full")
+      .describe(
+        '"full" (default) returns every coverage count and each unread source with the reason its read failed. "compact" keeps coverage to checkedAt, evidenceStatus and the posting and source counts that matter, and each unread source to its organization, status and lastSuccessfulAt: about a third of the tokens for a short list. list_job_sources has the reasons.',
+      ),
   })
   .strict();
 
@@ -318,6 +324,15 @@ export const searchEventsMcpInputSchema = z
       .max(120)
       .optional()
       .describe("Organizer, host, or event series text, such as a meetup or venue name."),
+    venue: z
+      .string()
+      .trim()
+      .min(1)
+      .max(200)
+      .optional()
+      .describe(
+        'Only events at this place, grouped the way buffaloprojects.com/events/venue/{slug} pages group them: the venue page slug ("sheas-710"), its URL, or the venue\'s name ("Central Library").',
+      ),
     type: z
       .string()
       .max(80)
