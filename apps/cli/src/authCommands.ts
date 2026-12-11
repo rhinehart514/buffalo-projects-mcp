@@ -477,7 +477,7 @@ export async function authCommand(options: CliOptions): Promise<number> {
       baseUrl,
       tokenSource: auth.source,
       visibleProjectCount: projects.length,
-      next: 'Log work with `buffalo log "what you shipped"` or scan this repo with `buffalo scan`.',
+      next: 'Link this folder with `buffalo setup`, then log work with `buffalo log "what you shipped"`.',
     };
     printJsonOr(options, result, () =>
       ok("connected", [

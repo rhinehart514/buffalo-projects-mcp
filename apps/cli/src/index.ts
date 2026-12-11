@@ -22,8 +22,6 @@ import {
 } from "./cliWorkspace.js";
 import { workCommand } from "./workCommand.js";
 import { checkCommand } from "./checkCommand.js";
-import { skillsCommand } from "./skillsCommand.js";
-import { scanCommand } from "./scanCommands.js";
 import {
   CliActionError,
   notConnectedError,
@@ -151,14 +149,6 @@ export async function run(argv = process.argv.slice(2)): Promise<number> {
 
     if (command === "check") {
       return await checkCommand(subcommand, options);
-    }
-
-    if (command === "skills") {
-      return await skillsCommand(subcommand, argv, options);
-    }
-
-    if (command === "scan") {
-      return await scanCommand(options);
     }
 
     printUsageError(options);

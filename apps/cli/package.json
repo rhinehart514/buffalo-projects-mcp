@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "type": "module",
   "license": "MIT",
-  "description": "Buffalo Projects CLI — scan codebases, log work, and keep a private, shareable Buffalo work record current from the terminal.",
+  "description": "Buffalo Projects CLI: check a project, log work, and keep a private Buffalo work record current from the terminal.",
   "keywords": [
     "buffalo",
     "portfolio",
@@ -37,7 +37,6 @@
     "@clack/prompts": "1.4.0"
   },
   "devDependencies": {
-    "@buffalo/scanner": "workspace:*",
     "@buffalo/project-client": "workspace:*",
     "@buffalo/schema": "workspace:*",
     "@types/node": "^24.0.0",

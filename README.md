@@ -2,9 +2,9 @@
 
 The agent tools for [Buffalo Projects](https://buffaloprojects.com), the live, sourced record of startups, builders and opportunities in Buffalo and Western New York.
 
-- `apps/mcp`: the MCP server (`npx buffalo-projects-mcp`). It reads and writes your projects on Buffalo Projects from Claude, Codex or any MCP host.
-- `apps/cli`: the `buffalo` command (`npx buffalo-projects`).
-- `packages/*`: the shared schema and the project scanner both use.
+- `apps/mcp`: the builder MCP's project record tools. Buffalo Projects serves them at `https://buffaloprojects.com/api/agent/mcp`; add that address to Claude, ChatGPT, Cursor or any MCP host and sign in.
+- `apps/cli`: the `buffalo` command.
+- `packages/*`: the shared schema and HTTP client both use.
 - `plugins/buffalo-discovery`: a plugin for finding Buffalo jobs and events from an AI assistant.
 - `tools/oxlint`: lint rules we use to keep agent-written TypeScript honest.
 

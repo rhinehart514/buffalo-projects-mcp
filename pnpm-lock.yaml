@@ -21,9 +21,6 @@ importers:
       '@buffalo/project-client':
         specifier: workspace:*
         version: link:../../packages/project-client
-      '@buffalo/scanner':
-        specifier: workspace:*
-        version: link:../../packages/scanner
       '@buffalo/schema':
         specifier: workspace:*
         version: link:../../packages/schema
@@ -55,12 +52,6 @@ importers:
       '@buffalo/project-client':
         specifier: workspace:*
         version: link:../../packages/project-client
-      '@buffalo/projectmd':
-        specifier: workspace:*
-        version: link:../../packages/projectmd
-      '@buffalo/scanner':
-        specifier: workspace:*
-        version: link:../../packages/scanner
       '@buffalo/schema':
         specifier: workspace:*
         version: link:../../packages/schema
@@ -70,12 +61,6 @@ importers:
       esbuild:
         specifier: ^0.25.0
         version: 0.25.12
-      tsup:
-        specifier: 8.5.1
-        version: 8.5.1(postcss@8.5.35)(tsx@4.23.15)(typescript@5.8.3)
-      tsx:
-        specifier: ^4.20.0
-        version: 4.23.15
       typescript:
         specifier: ~5.8.2
         version: 5.8.3
@@ -92,34 +77,6 @@ importers:
       typescript:
         specifier: ~5.8.2
         version: 5.8.3
-
-  packages/projectmd:
-    dependencies:
-      '@buffalo/schema':
-        specifier: workspace:*
-        version: link:../schema
-    devDependencies:
-      '@types/node':
-        specifier: ^24.0.0
-        version: 24.19.5
-      typescript:
-        specifier: ~5.8.2
-        version: 5.8.3
-      vitest:
-        specifier: ^3.2.4
-        version: 3.2.7(@types/node@24.19.5)(tsx@4.23.15)
-
-  packages/scanner:
-    devDependencies:
-      '@types/node':
-        specifier: ^24.0.0
-        version: 24.19.5
-      typescript:
-        specifier: ~5.8.2
-        version: 5.8.3
-      vitest:
-        specifier: ^3.2.4
-        version: 3.2.7(@types/node@24.19.5)(tsx@4.23.15)
 
   packages/schema:
     dependencies:

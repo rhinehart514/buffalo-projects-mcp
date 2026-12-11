@@ -59,14 +59,12 @@ const briefResponseSchema = z.looseObject({
  * the agent gets the new brief instead of a silent retry.
  */
 export class BriefMemory {
-  private readonly versions = new Map<string, number>();
-
   /**
-   * Stateless (the hosted route): nothing survives between requests, so a
-   * write must say which brief it was made under. Fetching the latest version
-   * just before writing would accept work done under rules that changed.
+   * Nothing survives between requests on the hosted route, so a write must
+   * say which brief it was made under. Fetching the latest version just
+   * before writing would accept work done under rules that changed.
    */
-  constructor(private readonly stateless = false) {}
+  private readonly versions = new Map<string, number>();
 
   /** The version the agent says it read, sent with a stateless write. */
   remember(projectId: string, version: number): void {
@@ -89,14 +87,13 @@ export class BriefMemory {
     action: string,
     init: { method: string; body: string },
   ): Promise<Json> {
-    const remembered = this.versions.get(projectId);
-    if (remembered === undefined && this.stateless) {
+    const known = this.versions.get(projectId);
+    if (known === undefined) {
       return {
         written: false,
         why: "This connection keeps no session, so a write must carry the briefVersion it was made under. Read the project with buffalo.project, then send its briefVersion with this call. Nothing was written.",
       };
     }
-    const known = remembered ?? (await this.read(projectId)).version;
     const response = await send(path, { ...init, brief: known });
     if (response.status === 409) {
       const detail = await response.text().catch(() => "");

@@ -68,7 +68,7 @@ describe("the hosted, stateless record server", () => {
     expect(JSON.stringify(result.content)).toContain("v4 to v5");
   });
 
-  it("asks writes for their brief version and waits for their cursor", async () => {
+  it("asks writes for their brief version", async () => {
     const tools = await oneRequest(
       async (client) => (await client.listTools()).tools,
     );
@@ -80,26 +80,6 @@ describe("the hosted, stateless record server", () => {
     expect(Object.keys(portfolio?.inputSchema.properties ?? {})).not.toContain(
       "briefVersion",
     );
-    const wait = tools.find((tool) => tool.name === "buffalo.wait");
-    expect(wait?.description).toMatch(/pass the cursor from your last call/u);
-  });
-
-  it("hands back the cursor to continue from", async () => {
-    vi.stubEnv("BUFFALO_TOKEN", "bpk_koda01.secretsecretsecretsecret");
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () =>
-        Response.json({ cursor: "1765000009.000000001", signals: [] }),
-      ),
-    );
-    const result = await oneRequest((client) =>
-      client.callTool({
-        name: "buffalo.wait",
-        arguments: { seconds: 0, since: "1765000008.000000001" },
-      }),
-    );
-    expect(JSON.stringify(result.content)).toContain('\\"continueWith\\"');
-    expect(JSON.stringify(result.content)).toContain("1765000009.000000001");
   });
 
   it("catches a teammate's agent up on what changed since its cursor", async () => {

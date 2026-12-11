@@ -5,9 +5,7 @@ export interface CliOptions {
   remote?: string;
   project?: string;
   dryRun: boolean;
-  yes: boolean;
   markdown: boolean;
-  daysSet: boolean;
   limit?: number;
   global: boolean;
   git: boolean;
@@ -61,9 +59,7 @@ export function parseOptions(argv: string[]): CliOptions {
     remote: optionValue(argv, "--remote"),
     project: optionValue(argv, "--project"),
     dryRun: argv.includes("--dry-run"),
-    yes: argv.includes("--yes"),
     markdown: argv.includes("--markdown"),
-    daysSet: argv.includes("--days"),
     limit: argv.includes("--limit")
       ? numericOption(argv, "--limit")
       : undefined,
@@ -81,7 +77,6 @@ export function positional(argv: string[]): string[] {
   const valueless = new Set([
     "--json",
     "--dry-run",
-    "--yes",
     "--markdown",
     "--global",
     "--git",

@@ -2,7 +2,6 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 
 import { registerRecordTools } from "./recordTools.js";
 
-export { createBuffaloMcpServer } from "./server.js";
 export {
   type HostedRequestContext,
   withHostedRequestContext,
@@ -19,24 +18,19 @@ const RECORD_INSTRUCTIONS = [
   "",
   "Rules: everything you record is private and attributed to this key. Each surface in the brief (repo, site, users, money, outreach, public) is Free, Free with undo, Ask first or Never. For Ask first, call buffalo.ask and wait for a person; never do a Never. Only a person publishes, changes a project's status or answers requests.",
   "",
-  "This connection keeps no session: pass briefVersion on writes, and to hear about changes call buffalo.wait with its last cursor as since.",
+  "This connection keeps no session: pass briefVersion on writes, and to catch up on changes pass buffalo.project the changesCursor from your last read as since.",
 ].join("\n");
 
 /**
- * What the web app serves on its hosted MCP route. Kept to this one module so
- * the web bundle imports the servers without the stdio entry point.
- *
- * The project record alone, for the hosted route the web app serves to agent
- * keys. Unlike createBuffaloMcpServer it never reads BUFFALO_PROJECT_RECORD:
- * the caller decided to serve the record, and the record APIs behind each
- * tool still enforce who may use it. Account tools are left out because they
- * call routes that take an account key, not an agent key.
+ * The project record, as the web app serves it on its hosted MCP route to
+ * agent keys and account keys alike. The record APIs behind each tool still
+ * enforce who may use it.
  */
 export function createProjectRecordMcpServer(): McpServer {
   const server = new McpServer(
     { name: "buffalo-projects-record", version: "0.1.0" },
     { instructions: RECORD_INSTRUCTIONS },
   );
-  registerRecordTools(server, true);
+  registerRecordTools(server);
   return server;
 }

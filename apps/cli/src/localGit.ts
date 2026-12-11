@@ -1,10 +1,12 @@
 import { execFile } from "node:child_process";
+import { existsSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 import { promisify } from "node:util";
 
 const execFileAsync = promisify(execFile);
 
 // Git exports repository-local variables while hooks are running. If the CLI
-// or MCP scans another directory from inside a hook, inheriting those values
+// reads another directory from inside a hook, inheriting those values
 // makes every child `git` command read the hook's repository instead of the
 // requested cwd. Strip only the repository-selection variables; credentials,
 // config, and the user's PATH remain available.
@@ -92,11 +94,11 @@ export async function readGit(
       "--pretty=format:\u0001%cI\u001f%s",
     ];
     if (paths.length > 0) args.push("--", ...paths);
-    const { stdout } = await execFileAsync(
-      "git",
-      args,
-      { cwd: root, env, maxBuffer: 20 * 1024 * 1024 },
-    );
+    const { stdout } = await execFileAsync("git", args, {
+      cwd: root,
+      env,
+      maxBuffer: 20 * 1024 * 1024,
+    });
     let current: GitCommit | null = null;
     for (const line of stdout.split(/\r?\n/)) {
       if (line.startsWith("\u0001")) {
@@ -182,4 +184,102 @@ export function recentWorkFor(
     }
   }
   return out;
+}
+
+// Files that mark a directory as a real project root, not a folder of files.
+const PROJECT_MARKERS = [
+  ".git",
+  "package.json",
+  "pyproject.toml",
+  "requirements.txt",
+  "Cargo.toml",
+  "go.mod",
+  "Gemfile",
+  "pom.xml",
+  "build.gradle",
+  "composer.json",
+  "README.md",
+];
+
+// Folders that never hold a project and can be huge. Hidden folders are
+// skipped by the leading-dot rule.
+const DISCOVERY_SKIP_DIRS = new Set([
+  "node_modules",
+  "dist",
+  "build",
+  "out",
+  "coverage",
+  "vendor",
+  "__pycache__",
+  "venv",
+  "target",
+  "Library",
+  "Applications",
+  "Mail",
+  "Music",
+  "Movies",
+  "Pictures",
+  "Public",
+]);
+
+export interface DiscoverProjectRootsOptions {
+  /** Stop after this many roots (keeps a deep tree bounded). */
+  maxRoots?: number;
+  /** How far below `start` to look for project roots. */
+  maxDepth?: number;
+}
+
+/**
+ * The project roots at or under `start`. A start that is itself a project is
+ * the only root; otherwise the tree is walked, bounded, and every marked
+ * directory is taken whole without descending into it. Returns `[]` when
+ * nothing project-shaped is found.
+ */
+export function discoverProjectRoots(
+  start: string,
+  options: DiscoverProjectRootsOptions = {},
+): string[] {
+  const maxRoots = options.maxRoots ?? 60;
+  const maxDepth = options.maxDepth ?? 2;
+  const out = new Set<string>();
+
+  function visit(dirAbs: string, depth: number): void {
+    if (out.size >= maxRoots || depth > maxDepth) {
+      return;
+    }
+    if (PROJECT_MARKERS.some((name) => existsSync(join(dirAbs, name)))) {
+      out.add(dirAbs);
+      return;
+    }
+    let entries;
+    try {
+      entries = readdirSync(dirAbs, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (out.size >= maxRoots) {
+        return;
+      }
+      if (
+        !entry.isDirectory() ||
+        entry.name.startsWith(".") ||
+        DISCOVERY_SKIP_DIRS.has(entry.name)
+      ) {
+        continue;
+      }
+      visit(join(dirAbs, entry.name), depth + 1);
+    }
+  }
+
+  visit(start, 0);
+  return [...out];
+}
+
+/** "git@github.com:Owner/Repo.git" or "https://github.com/owner/repo" → "owner/repo". */
+export function repoFromRemote(remote: string): string | null {
+  const match = /github\.com[:/]([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?$/i.exec(
+    remote.trim(),
+  );
+  return match ? `${match[1]}/${match[2]}`.toLowerCase() : null;
 }

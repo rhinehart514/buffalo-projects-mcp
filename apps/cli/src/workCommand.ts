@@ -1,4 +1,4 @@
-import { repoFromRemote } from "@buffalo/scanner";
+import { repoFromRemote } from "./localGit.js";
 // `buffalo work`: take work handed to you on the project record and do it
 // with the agent already on this machine.
 //
@@ -12,12 +12,12 @@ import { repoFromRemote } from "@buffalo/scanner";
 // your plan; Buffalo Projects only stores the result.
 //
 // It works from the project record: what was handed to this key (with an
-// agent's own key, `bpk_…`, that agent), including its share of skill runs. The agent gets
-// the project's brief (what it is, what it may touch) with the work, and every
-// write says which brief version it was made under. Each result comes back as
-// a check named after the skill (or a note), and the item closes with it as
-// evidence. When the work needs something the brief marks Ask first, the
-// agent says so with an ASK line and a request goes to the owner instead.
+// agent's own key, `bpk_…`, that agent). The agent gets the project's brief
+// (what it is, what it may touch) with the work, and every write says which
+// brief version it was made under. Each result comes back as a note, and the
+// item closes with it as evidence. When the work needs something the brief
+// marks Ask first, the agent says so with an ASK line and a request goes to
+// the owner instead.
 
 import { execFile, spawn } from "node:child_process";
 import { mkdtemp, readdir, stat } from "node:fs/promises";
@@ -201,7 +201,6 @@ const inboxSchema = emptyAnswer.extend({
       projectName: recordProjectSchema.shape.name,
       loopId: recordLoopSchema.shape.id,
       title: recordLoopSchema.shape.title,
-      run: recordLoopSchema.shape.run.unwrap().nullable(),
     })
     .array(),
 });
@@ -320,9 +319,9 @@ export function personOnly(
   return opener?.kind === "system" && opener.job === ASK_REPLY_JOB;
 }
 
-/** What the agent is asked: a skill run names the skill; other work carries its report. */
+/** What the agent is asked: the work, with the report behind it. */
 export function recordPrompt(
-  item: Pick<InboxItem, "loopId" | "title" | "run">,
+  item: Pick<InboxItem, "loopId" | "title">,
   brief: Brief,
   context: RecordBriefText | null = null,
 ): string {
@@ -334,7 +333,7 @@ export function recordPrompt(
 }
 
 function workPrompt(
-  item: Pick<InboxItem, "loopId" | "title" | "run">,
+  item: Pick<InboxItem, "loopId" | "title">,
   brief: Brief,
 ): string {
   const repo = brief.sources.find((s) => s.kind === "repo");
@@ -345,9 +344,6 @@ function workPrompt(
   ]
     .filter(Boolean)
     .join("; ");
-  if (item.run) {
-    return `Use your \`${item.run.skill}\` skill on this project (${brief.project.name}${where ? `; ${where}` : ""}).`;
-  }
   const loop = brief.openLoops.find((l) => l.id === item.loopId);
   const opened = loop
     ? brief.recent.find((event) => event.id === loop.openEventId)
@@ -524,20 +520,12 @@ async function workFromRecord(input: {
         continue;
       }
       const { result, sentence } = resultLine(outcome.output, outcome.code);
-      const event = item.run
-        ? {
-            clientId: `run-result-${item.loopId}`,
-            kind: "check",
-            title: `${item.run.skill}: ${sentence}`.slice(0, 280),
-            body: tail,
-            data: { name: item.run.skill, result, simulated: false },
-          }
-        : {
-            clientId: `work-result-${item.loopId}`,
-            kind: "note",
-            title: `${item.title}: ${sentence}`.slice(0, 280),
-            body: tail,
-          };
+      const event = {
+        clientId: `work-result-${item.loopId}`,
+        kind: "note",
+        title: `${item.title}: ${sentence}`.slice(0, 280),
+        body: tail,
+      };
       const recorded = await api(
         recordedSchema,
         session,

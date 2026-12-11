@@ -1,5 +1,4 @@
 import {
-  agentSkillSchema,
   assigneeSchema,
   boundarySurfaceSchema,
   briefSectionSchema,
@@ -7,8 +6,6 @@ import {
   COMPANY_FACT_HELP,
   eventInputSchema,
   loopActionSchema,
-  runScheduleSchema,
-  runTargetSchema,
   sourceKindSchema,
 } from "@buffalo/schema";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -25,19 +22,17 @@ import {
   projectIdInputSchema,
   type Json,
 } from "./briefMemory.js";
-import { registerRecordToolGroups } from "./recordToolGroups.js";
-import { holdForAnswer } from "./signalTools.js";
+import { registerFundingTools } from "./fundingTools.js";
 
 /**
- * The project record for agents: thirteen tools over one shared record. Every
+ * The project record for agents: ten tools over one shared record, plus funding. Every
  * write is idempotent by clientId, attributed to this key, and private, and
- * carries the brief version it was made under. Registered only when
- * BUFFALO_PROJECT_RECORD=1 while the record is in beta.
+ * carries the brief version it was made under.
  */
 
 /**
  * The rule every record tool restates. Kept to one sentence: the server's
- * instructions carry the full version once, and thirteen copies of a paragraph
+ * instructions carry the full version once, and ten copies of a paragraph
  * cost an agent's context more than they teach it.
  */
 const RECORD_RULE =
@@ -102,12 +97,6 @@ async function requestStatus(projectId: string, loopId: string): Promise<Json> {
   return { loopId, status: approved ? "approved" : "declined" };
 }
 
-const idSchema = z
-  .string()
-  .min(1)
-  .max(128)
-  .regex(/^[A-Za-z0-9_-]+$/u);
-
 interface RecordTool<Schema extends z.ZodObject<z.ZodRawShape>> {
   readonly name: string;
   readonly title: string;
@@ -126,11 +115,9 @@ function register<Schema extends z.ZodObject<z.ZodRawShape>>(
   server: McpServer,
   tool: RecordTool<Schema>,
   briefs: BriefMemory,
-  stateless: boolean,
 ): void {
-  // A stateless write names its brief version; reads and project-less tools don't.
-  const carriesBrief =
-    stateless && !tool.readOnly && "projectId" in tool.schema.shape;
+  // A write names its brief version; reads and project-less tools don't.
+  const carriesBrief = !tool.readOnly && "projectId" in tool.schema.shape;
   server.registerTool(
     tool.name,
     {
@@ -196,27 +183,15 @@ export const RECORD_TOOL_NAMES = [
   "buffalo.update",
   "buffalo.inbox",
   "buffalo.hand",
-  "buffalo.run",
-  "buffalo.runs",
-  "buffalo.skills",
   "buffalo.propose",
   "buffalo.ask",
 ] as const;
 
-export function projectRecordEnabled(
-  env: Readonly<Record<string, string | undefined>> = process.env,
-): boolean {
-  return env["BUFFALO_PROJECT_RECORD"] === "1";
-}
-
-export function registerRecordTools(
-  server: McpServer,
-  stateless = false,
-): void {
-  const briefs = new BriefMemory(stateless);
+export function registerRecordTools(server: McpServer): void {
+  const briefs = new BriefMemory();
   const add = <Schema extends z.ZodObject<z.ZodRawShape>>(
     tool: RecordTool<Schema>,
-  ): void => register(server, tool, briefs, stateless);
+  ): void => register(server, tool, briefs);
   add({
     name: "buffalo.portfolio",
     title: "Read the portfolio",
@@ -366,7 +341,7 @@ export function registerRecordTools(
     name: "buffalo.inbox",
     title: "Read what was handed to you",
     readOnly: true,
-    description: `Open items handed to this agent by name or to its person, across every project, oldest first. A skill run's share shows its skill. Claim one with buffalo.loop before working on it. Scheduled runs that are due go out when you read this. ${RECORD_RULE}`,
+    description: `Open items handed to this agent by name or to its person, across every project, oldest first. Claim one with buffalo.loop before working on it. ${RECORD_RULE}`,
     schema: z.object({}).strict(),
     handler: () => call("/api/projects/inbox", "read the inbox"),
   });
@@ -392,41 +367,6 @@ export function registerRecordTools(
           body: JSON.stringify({ action: "assign", to }),
         },
       ),
-  });
-  add({
-    name: "buffalo.run",
-    title: "Run a skill across projects",
-    readOnly: false,
-    description: `Hand one skill to one runner (a person's agent, by holderId and label) on every project, a group, or a list of project ids, once or every day or week. Each project gets a task in the runner's inbox; results come back as checks named after the skill. Paused and archived projects are skipped and say why. ${RECORD_RULE}`,
-    schema: z
-      .object({
-        skill: z.string().min(1).max(80),
-        runner: z
-          .object({
-            holderId: idSchema.describe(
-              "The person whose agent runs it: a key of buffalo.portfolio's people, or an activeAgents[].holderId.",
-            ),
-            label: z.string().min(1).max(60),
-          })
-          .strict(),
-        target: runTargetSchema,
-        every: runScheduleSchema.nullable().default(null),
-        clientId: z.string().min(1).max(200).optional(),
-      })
-      .strict(),
-    handler: (input) =>
-      call("/api/projects/runs", "start the run", {
-        method: "POST",
-        body: JSON.stringify(input),
-      }),
-  });
-  add({
-    name: "buffalo.runs",
-    title: "Read recent skill runs",
-    readOnly: true,
-    description: `Recent skill runs on your projects: the skill, its runner, its schedule, and per project whether it is waiting, running, done, dropped or skipped (with why). ${RECORD_RULE}`,
-    schema: z.object({}).strict(),
-    handler: () => call("/api/projects/runs", "read the runs"),
   });
   add({
     name: "buffalo.propose",
@@ -467,7 +407,7 @@ export function registerRecordTools(
     name: "buffalo.ask",
     title: "Ask a person before crossing a boundary",
     readOnly: false,
-    description: `When the brief says Ask first for what you are about to touch (repo, site, users, money, outreach, public), ask here instead of doing it: give a title saying exactly what you will do, the surface, and a preview link where the person can see the result. It shows in the owner's "Your call"; you get a loopId back. Give wait (seconds, up to 600) to hold this call open until a person answers; if your client can open a link, its person is offered the project page to answer there. Call again with projectId and loopId (and wait) to see whether it is pending, approved or declined, and only go ahead once approved. You can never approve your own request. A Never surface is refused: don't ask, don't do it. ${RECORD_RULE}`,
+    description: `When the brief says Ask first for what you are about to touch (repo, site, users, money, outreach, public), ask here instead of doing it: give a title saying exactly what you will do, the surface, and a preview link where the person can see the result. It shows in the owner's "Your call"; you get a loopId back. Call again with projectId and loopId to see whether it is pending, approved or declined, and only go ahead once approved. You can never approve your own request. A Never surface is refused: don't ask, don't do it. ${RECORD_RULE}`,
     schema: z
       .object({
         projectId: projectIdInputSchema,
@@ -481,7 +421,6 @@ export function registerRecordTools(
         preview: z.string().url().max(2048).optional(),
         body: z.string().max(4000).optional(),
         clientId: z.string().min(1).max(200).optional(),
-        wait: z.number().int().min(0).max(600).default(0),
       })
       .strict(),
     handler: async ({
@@ -492,20 +431,9 @@ export function registerRecordTools(
       preview,
       body,
       clientId,
-      wait,
     }) => {
-      const hold = (asked: string, what: string) =>
-        holdForAnswer(server, {
-          projectId,
-          loopId: asked,
-          title: what,
-          seconds: wait,
-          status: () => requestStatus(projectId, asked),
-        });
       if (loopId) {
-        return wait
-          ? hold(loopId, title ?? "the request")
-          : requestStatus(projectId, loopId);
+        return requestStatus(projectId, loopId);
       }
       if (!title || !surface) {
         throw new Error(
@@ -541,9 +469,6 @@ export function registerRecordTools(
       const asked = recorded.success
         ? recorded.data.results[0]?.loopId
         : undefined;
-      if (asked && wait) {
-        return hold(asked, title);
-      }
       return asked
         ? {
             loopId: asked,
@@ -553,17 +478,5 @@ export function registerRecordTools(
         : result;
     },
   });
-  add({
-    name: "buffalo.skills",
-    title: "Say what this agent can do",
-    readOnly: false,
-    description: `Report this agent's skills (name, one line, a short hash, and the check keys it posts), replacing the list it sent before. People see them and can run them across projects. Never send a skill's instructions. ${RECORD_RULE}`,
-    schema: z.object({ skills: z.array(agentSkillSchema).max(300) }).strict(),
-    handler: ({ skills }) =>
-      call("/api/agent-keys/self/skills", "report the skills", {
-        method: "PUT",
-        body: JSON.stringify({ skills }),
-      }),
-  });
-  registerRecordToolGroups(server, stateless);
+  registerFundingTools(server);
 }

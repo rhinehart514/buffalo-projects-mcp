@@ -1,7 +1,5 @@
 import { z } from "zod";
 
-import { agentSkillSchema } from "./agentSkills";
-
 /** Anything that parses a JSON body into T: a zod schema, read without zod. */
 export type JsonParser<T> = Pick<z.ZodType<T>, "parse">;
 
@@ -298,8 +296,8 @@ export const recordProjectSchema = z
     createdBy: actorSchema,
     updatedAt: iso,
     revision: z.number().int().min(1),
+    /** Retired with skill runs and the shared outcomes pool; still stored on every project. */
     groups: z.array(groupNameSchema).max(12).default([]),
-    /** Owners let what moved after a ship join the pool other builders read, without names. */
     shareOutcomes: z.boolean().default(false),
     brief: recordBriefSchema.default(EMPTY_BRIEF),
   })
@@ -398,7 +396,6 @@ export const EVENT_KIND_RULES: Readonly<Record<EventKind, EventKindRule>> = {
     publishable: false,
   },
   task: {
-    // The system writes a scheduled skill run's tasks for whoever set it up.
     writers: ["person", "agent", "system"],
     opens: { kind: "task", needs: "any" },
     publishable: false,
@@ -511,14 +508,10 @@ export const assigneeSchema = z
   .strict();
 export type Assignee = z.infer<typeof assigneeSchema>;
 
-/** A task can be one project's share of a skill run, handed to its runner. */
+/** A task's severity, and whom it is handed to. */
 export const taskDataSchema = z
   .object({
     severity: severitySchema.optional(),
-    run: z
-      .object({ id, skill: trimmed(80) })
-      .strict()
-      .optional(),
     assignee: assigneeSchema.optional(),
   })
   .strict();
@@ -621,11 +614,6 @@ export const recordLoopSchema = z
     severity: severitySchema.optional(),
     /** Handed to a person or one of their agents; anyone else leaves it be. */
     assignee: assigneeSchema.nullable().optional(),
-    /** This project's share of a skill run. */
-    run: z
-      .object({ id, skill: trimmed(80) })
-      .strict()
-      .optional(),
   })
   .strict();
 export type RecordLoop = z.infer<typeof recordLoopSchema>;
@@ -678,9 +666,6 @@ export const agentKeySchema = z
     createdAt: iso,
     lastUsedAt: iso.nullable(),
     revokedAt: iso.nullable(),
-    /** What the agent says it can do, from its own SKILL.md files. */
-    skills: z.array(agentSkillSchema).max(300).optional(),
-    skillsSyncedAt: iso.optional(),
   })
   .strict();
 export type AgentKey = z.infer<typeof agentKeySchema>;
@@ -713,8 +698,6 @@ export const projectPatchSchema = z
     line: z.string().trim().max(RECORD_LIMITS.lineLength).optional(),
     status: projectStatusSchema.optional(),
     visibility: projectVisibilitySchema.optional(),
-    groups: z.array(groupNameSchema).max(12).optional(),
-    shareOutcomes: z.boolean().optional(),
   })
   .strict();
 
@@ -732,62 +715,3 @@ export const recordEventsRequestSchema = z
     events: z.array(eventInputSchema).min(1).max(RECORD_LIMITS.eventsPerWrite),
   })
   .strict();
-
-/** What an agent sends when it says what it can do. */
-export const agentSkillsInputSchema = z
-  .object({ skills: z.array(agentSkillSchema).max(300) })
-  .strict();
-
-/**
- * A skill run: one skill, one runner (a person's agent), many projects. Each
- * project gets a task handed to the runner; results come back as checks named
- * after the skill. A schedule repeats it.
- */
-export const runScheduleSchema = z.enum(["day", "week"]);
-export type RunSchedule = z.infer<typeof runScheduleSchema>;
-
-export const runTargetSchema = z.union([
-  z.object({ all: z.literal(true) }).strict(),
-  z.object({ group: groupNameSchema }).strict(),
-  z.object({ projectIds: z.array(id).min(1).max(500) }).strict(),
-]);
-export type RunTarget = z.infer<typeof runTargetSchema>;
-
-export const runInputSchema = z
-  .object({
-    skill: trimmed(80),
-    runner: z.object({ holderId: id, label: trimmed(60) }).strict(),
-    target: runTargetSchema,
-    every: runScheduleSchema.nullable().default(null),
-    clientId: trimmed(RECORD_LIMITS.clientId).optional(),
-    /** A plain question each project's runner answers, instead of a named skill. */
-    ask: z.string().trim().min(1).max(500).optional(),
-  })
-  .strict();
-export type RunInput = z.infer<typeof runInputSchema>;
-
-export const runItemSchema = z.union([
-  z.object({ loopId: id }).strict(),
-  z.object({ skipped: trimmed(120) }).strict(),
-]);
-
-export const recordRunSchema = z
-  .object({
-    id,
-    skill: trimmed(80),
-    runner: z.object({ holderId: id, label: trimmed(60) }).strict(),
-    target: runTargetSchema,
-    requestedBy: actorSchema,
-    /** Who may see it: the people on any project it touched. */
-    memberIds: z.array(id).max(200),
-    items: z.record(id, runItemSchema),
-    createdAt: iso,
-    every: runScheduleSchema.nullable(),
-    /** For a schedule: when it next goes out. Each repeat is its own run. */
-    nextAt: iso.nullable(),
-    /** A repeat names the schedule it came from. */
-    scheduleId: id.nullable(),
-    ask: z.string().max(500).optional(),
-  })
-  .strict();
-export type RecordRun = z.infer<typeof recordRunSchema>;

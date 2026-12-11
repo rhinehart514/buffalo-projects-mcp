@@ -4,7 +4,6 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { withHostedRequestContext } from "./context";
 import { hostedFetch, hostedReadConfig } from "./hosted";
-import { hostedReadInputSchema } from "./schemas";
 
 const originalToken = process.env["BUFFALO_TOKEN"];
 const originalBaseUrl = process.env["BUFFALO_BASE_URL"];
@@ -57,20 +56,20 @@ afterEach(async () => {
 });
 
 describe("hosted MCP credential boundary", () => {
-  it("omits model-controlled credentials and reads only configured context", () => {
+  it("reads only configured context", () => {
     process.env["BUFFALO_TOKEN"] = "env-token";
     process.env["BUFFALO_BASE_URL"] = "https://configured.buffalo.test";
 
-    expect(
-      hostedReadInputSchema.parse({
-        baseUrl: "https://attacker.example",
-        token: "model-token",
-      }),
-    ).toEqual({});
     expect(hostedReadConfig()).toEqual({
       baseUrl: "https://configured.buffalo.test",
       token: "env-token",
     });
+  });
+
+  it("refuses to call without a key", () => {
+    delete process.env["BUFFALO_TOKEN"];
+
+    expect(() => hostedReadConfig()).toThrow(/needs a key/);
   });
 
   it("keeps an HTTP session's token paired with its configured origin", () => {

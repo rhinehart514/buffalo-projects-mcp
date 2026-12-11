@@ -16,9 +16,7 @@ describe("CLI workspace state helpers", () => {
     const emptyOptions = {
       json: false,
       dryRun: false,
-      yes: false,
       markdown: false,
-      daysSet: false,
       global: false,
       git: false,
       quiet: false,
@@ -35,9 +33,7 @@ describe("CLI workspace state helpers", () => {
       await projectIdFor({
         json: false,
         dryRun: false,
-        yes: false,
         markdown: false,
-        daysSet: false,
         global: false,
         git: false,
         quiet: false,

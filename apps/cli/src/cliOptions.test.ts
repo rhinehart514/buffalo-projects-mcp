@@ -9,20 +9,17 @@ import {
 describe("CLI argument and config parsing", () => {
   it("keeps flags and values separate", () => {
     const options = parseOptions([
-      "scan",
+      "check",
       "--json",
       "--days",
       "14",
       "--limit",
       "not-a-number",
-      "--yes",
     ]);
 
     expect(options).toMatchObject({
       json: true,
       days: 14,
-      daysSet: true,
-      yes: true,
     });
     expect(options.limit).toBeUndefined();
     expect(parseOptions(["--days", "not-a-number"]).days).toBe(7);

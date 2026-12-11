@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { content, resourceContents } from "./format";
+import { content } from "./format";
 
 describe("MCP result formatting", () => {
   it("keeps an optional human summary ahead of structured JSON", () => {
@@ -11,17 +11,4 @@ describe("MCP result formatting", () => {
       ],
     });
   });
-
-  it("serializes resources with the MCP JSON mime type", () => {
-    expect(resourceContents("buffalo://test", { count: 2 })).toEqual({
-      contents: [
-        {
-          uri: "buffalo://test",
-          mimeType: "application/json",
-          text: '{\n  "count": 2\n}',
-        },
-      ],
-    });
-  });
-
 });

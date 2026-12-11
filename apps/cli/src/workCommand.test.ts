@@ -1,4 +1,3 @@
-import { repoFromRemote } from "@buffalo/scanner";
 import { mkdtemp, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,6 +6,7 @@ import process from "node:process";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { parseOptions } from "./cliOptions";
+import { repoFromRemote } from "./localGit";
 import {
   ASK_REPLY_JOB,
   agentCommand,
@@ -122,26 +122,17 @@ describe("recordPrompt", () => {
     ],
   };
 
-  it("names the skill for a run and asks for a result line", () => {
-    const prompt = recordPrompt(
-      { loopId: "l9", title: "Run seo", run: { id: "r1", skill: "seo" } },
-      brief,
-    );
-    expect(prompt).toContain(
-      "Use your `seo` skill on this project (Kiln; site https://kiln.dev)",
-    );
+  it("names where the work is and asks for a result line", () => {
+    const prompt = recordPrompt({ loopId: "l1", title: "Fix pricing" }, brief);
+    expect(prompt).toContain("Project: Kiln (site https://kiln.dev)");
     expect(prompt).toContain("RESULT: pass|warn|fail");
   });
 
   it("puts the brief and its boundaries ahead of the work", () => {
-    const prompt = recordPrompt(
-      { loopId: "l1", title: "Fix pricing", run: null },
-      brief,
-      {
-        version: 6,
-        markdown: "# Kiln\n\n## What you may touch\n- Money: Ask first.",
-      },
-    );
+    const prompt = recordPrompt({ loopId: "l1", title: "Fix pricing" }, brief, {
+      version: 6,
+      markdown: "# Kiln\n\n## What you may touch\n- Money: Ask first.",
+    });
     expect(prompt.startsWith("Project brief (v6)")).toBe(true);
     expect(prompt.indexOf("Money: Ask first")).toBeLessThan(
       prompt.indexOf("Fix pricing"),
@@ -151,10 +142,7 @@ describe("recordPrompt", () => {
   });
 
   it("carries the report behind handed-on work", () => {
-    const prompt = recordPrompt(
-      { loopId: "l1", title: "Fix pricing", run: null },
-      brief,
-    );
+    const prompt = recordPrompt({ loopId: "l1", title: "Fix pricing" }, brief);
     expect(prompt).toContain("Fix pricing");
     expect(prompt).toContain("The pricing page 404s.");
   });
@@ -167,7 +155,7 @@ describe("recordPrompt", () => {
     ];
     for (const actor of outside) {
       const prompt = recordPrompt(
-        { loopId: "l1", title: "Someone answered your ask", run: null },
+        { loopId: "l1", title: "Someone answered your ask" },
         {
           ...brief,
           recent: [
@@ -237,7 +225,7 @@ describe("buffalo work with an agent's key", () => {
     vi.unstubAllGlobals();
   });
 
-  it("claims a run, runs the skill where it can, records a check named after it, and closes with it", async () => {
+  it("claims an item, runs the agent, records its result and closes with it", async () => {
     vi.spyOn(console, "log").mockImplementation(() => undefined);
     vi.spyOn(process.stdout, "write").mockImplementation(() => true);
     vi.stubEnv("BUFFALO_TOKEN", "bpk_koda01.secretsecretsecretsecret");
@@ -260,8 +248,7 @@ describe("buffalo work with an agent's key", () => {
                 projectId: "p1",
                 projectName: "Kiln",
                 loopId: "l1",
-                title: "Run seo",
-                run: { id: "r1", skill: "seo" },
+                title: "Check seo",
                 kind: "task",
               },
             ],
@@ -305,10 +292,9 @@ describe("buffalo work with an agent's key", () => {
     expect(JSON.parse(writes[1]?.body ?? "{}")).toMatchObject({
       events: [
         {
-          clientId: "run-result-l1",
-          kind: "check",
-          title: "seo: SEO 92",
-          data: { name: "seo", result: "pass", simulated: false },
+          clientId: "work-result-l1",
+          kind: "note",
+          title: "Check seo: SEO 92",
         },
       ],
     });
@@ -349,7 +335,6 @@ describe("buffalo work with an agent's key", () => {
                 projectName: "Kiln",
                 loopId: "l1",
                 title: "Add a price",
-                run: null,
                 kind: "task",
               },
             ],

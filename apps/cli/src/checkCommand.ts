@@ -11,7 +11,7 @@ import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join, basename } from "node:path";
 import { connect } from "node:tls";
-import { discoverProjectRoots, readGit, recencyFor, recentWorkFor } from "@buffalo/scanner";
+import { discoverProjectRoots, readGit, recencyFor, recentWorkFor } from "./localGit.js";
 import type { CliOptions } from "./cliOptions.js";
 import { printJson } from "./cliOutput.js";
 

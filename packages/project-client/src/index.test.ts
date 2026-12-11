@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  candidateToProjectInput,
   createAuthenticatedFetch,
   createHttpProjectReadRepository,
 } from "./index";
@@ -121,20 +120,6 @@ describe("authenticated transport", () => {
     });
     expect(() => request(path)).toThrow("escaped");
     expect(reachedNetwork).toBe(false);
-  });
-});
-
-describe("scan creation contract", () => {
-  it("creates a project from a candidate's name and line, keyed for a safe retry", () => {
-    const input = candidateToProjectInput({
-      title: ` ${"t".repeat(300)} `,
-      summary: "s".repeat(400),
-      key: "repo:github.com/example/repo",
-    });
-    expect(input.clientId).toBe("scan:repo:github.com/example/repo");
-    expect(input.name.length).toBeLessThanOrEqual(120);
-    expect(input.name.startsWith("t")).toBe(true);
-    expect(input.line?.length).toBeLessThan(400);
   });
 });
 
