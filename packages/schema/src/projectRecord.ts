@@ -49,8 +49,8 @@ export const actorSchema = z.discriminatedUnion("kind", [
 ]);
 export type Actor = z.infer<typeof actorSchema>;
 
-/** Owners are equal; viewers read. There is no storage owner. */
-export const memberRoleSchema = z.enum(["owner", "viewer"]);
+/** Owners administer, contributors do ordinary work, viewers read. There is no storage owner. */
+export const memberRoleSchema = z.enum(["owner", "viewer", "contributor"]);
 export type MemberRole = z.infer<typeof memberRoleSchema>;
 
 /** Owner intent. Never counts as proof of anything. */
@@ -604,6 +604,16 @@ export const recordLoopSchema = z
     openedBy: actorSchema,
     openedAt: iso,
     openEventId: id,
+    /** Server snapshot at ask time. Older asks must be reissued for approval. */
+    review: z
+      .object({
+        projectRevision: z.number().int().positive(),
+        briefVersion: z.number().int().nonnegative(),
+        artifact: z.string().nullable(),
+        surface: boundarySurfaceSchema,
+      })
+      .strict()
+      .optional(),
     claim: z.object({ actor: actorSchema, until: iso }).strict().nullable(),
     outcome: loopOutcomeSchema.nullable(),
     closedBy: actorSchema.nullable(),
