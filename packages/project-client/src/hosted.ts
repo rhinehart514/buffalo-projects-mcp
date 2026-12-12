@@ -64,7 +64,7 @@ export function hostedRequestError(
     return new HostedRequestError(
       "not_found",
       status,
-      `Buffalo found nothing (HTTP 404) while trying to ${action}: the id is wrong, or this key can't reach it. List the ids this key can reach (buffalo.portfolio over MCP, \`buffalo context\` in the CLI) and try again.${suffix}`,
+      `Buffalo found nothing (HTTP 404) while trying to ${action}: the id is wrong, or this key can't reach it. List the ids this key can reach (buffalo.project with no projectId over MCP, \`buffalo context\` in the CLI) and try again.${suffix}`,
     );
   }
   if (status === 400 || status === 422) {

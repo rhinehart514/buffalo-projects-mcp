@@ -79,7 +79,6 @@ export interface BriefTextInput {
     readonly items: readonly {
       readonly label: string;
       readonly done: boolean;
-      readonly who: "you" | "agents";
     }[];
   } | null;
 }
@@ -159,10 +158,7 @@ export function briefMarkdown(input: BriefTextInput): string {
     out.push("", `## To ${STAGE_WORD[input.nextStage.to]}`);
     out.push(
       ...(left.length
-        ? left.map(
-            (item) =>
-              `- ${item.label}${item.who === "you" ? " (a person writes this)" : ""}`,
-          )
+        ? left.map((item) => `- ${item.label}`)
         : ["- Nothing left"]),
     );
   }

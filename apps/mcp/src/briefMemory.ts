@@ -134,10 +134,5 @@ const recordIdSchema = z
 
 /** A project id, described so an agent knows where to get one. */
 export const projectIdInputSchema = recordIdSchema.describe(
-  "The project's id: projects[].project.id from buffalo.portfolio.",
-);
-
-/** An open item's id, described so an agent knows where to get one. */
-export const loopIdInputSchema = recordIdSchema.describe(
-  "An open item's id: from buffalo.project (record.openLoops[].id) or buffalo.inbox.",
+  "The project's id: projects[].project.id from buffalo.project called without one.",
 );

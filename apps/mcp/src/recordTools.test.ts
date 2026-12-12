@@ -29,7 +29,7 @@ async function withClient<T>(run: (client: Client) => Promise<T>): Promise<T> {
 }
 
 describe("project record tools", () => {
-  it("list ten tools with honest annotations", async () => {
+  it("list four record tools plus funding, with honest annotations", async () => {
     const tools = await withClient(
       async (client) => (await client.listTools()).tools,
     );
@@ -39,9 +39,10 @@ describe("project record tools", () => {
       [...names, ...FUNDING_TOOL_NAMES].sort(),
     );
     const record = tools.filter((tool) => names.includes(tool.name));
-    expect(record).toHaveLength(10);
+    expect(record).toHaveLength(4);
+    expect(tools).toHaveLength(5);
     expect(
-      record.find((t) => t.name === "buffalo.portfolio")?.annotations,
+      record.find((t) => t.name === "buffalo.project")?.annotations,
     ).toMatchObject({ readOnlyHint: true });
     expect(
       record.find((t) => t.name === "buffalo.record")?.annotations,
@@ -52,14 +53,10 @@ describe("project record tools", () => {
     });
     for (const tool of record) {
       expect(tool.description).toContain("cannot publish");
-      expect(tool.description).toContain(
-        "Free, Free with undo, Ask first, Never",
+      expect(tool.description).not.toMatch(
+        /Ask first|buffalo\.(portfolio|loop|inbox|hand|propose|ask)\b/u,
       );
-      expect(tool.description).not.toMatch(/watch, report|needs Work/u);
     }
-    expect(
-      record.find((t) => t.name === "buffalo.inbox")?.annotations,
-    ).toMatchObject({ readOnlyHint: true });
   });
 
   it("send a write to the record with the agent's key and return the per-event outcome", async () => {
@@ -127,40 +124,6 @@ describe("project record tools", () => {
     );
     expect(result.isError).toBe(true);
     expect(fetchMock).not.toHaveBeenCalled();
-  });
-
-  it("hand an open item to a person's agent as an assign action", async () => {
-    vi.stubEnv("BUFFALO_TOKEN", "bpk_koda01.secretsecretsecretsecret");
-    vi.stubEnv("BUFFALO_API_URL", "https://buffaloprojects.com");
-    const fetchMock = vi.fn(
-      async (input: string | URL | Request, init?: RequestInit) => {
-        const request = new Request(input, init);
-        if (new URL(request.url).pathname === "/api/projects/p1/brief") {
-          return Response.json({ version: 1, markdown: "# P1" });
-        }
-        expect(request.method).toBe("POST");
-        expect(new URL(request.url).pathname).toBe("/api/projects/p1/loops/l1");
-        expect(await request.json()).toEqual({
-          action: "assign",
-          to: { holderId: "noah", label: "koda" },
-        });
-        return Response.json({ loop: { id: "l1" } });
-      },
-    );
-    vi.stubGlobal("fetch", fetchMock);
-    const result = await withClient((client) =>
-      client.callTool({
-        name: "buffalo.hand",
-        arguments: {
-          projectId: "p1",
-          briefVersion: 1,
-          loopId: "l1",
-          to: { holderId: "noah", label: "koda" },
-        },
-      }),
-    );
-    expect(result.isError).toBeFalsy();
-    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it("read the brief first in buffalo.project, with its version", async () => {
@@ -270,109 +233,6 @@ describe("project record tools", () => {
     expect(text).toContain("Nothing was written");
     expect(text).toContain("# P1 v5");
   });
-
-  it("ask before crossing a boundary, then report the answer", async () => {
-    vi.stubEnv("BUFFALO_TOKEN", "bpk_koda01.secretsecretsecretsecret");
-    vi.stubEnv("BUFFALO_API_URL", "https://buffaloprojects.com");
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
-        const request = new Request(input, init);
-        const path = new URL(request.url).pathname;
-        if (path === "/api/projects/p1/brief") {
-          return Response.json({ version: 2, markdown: "# P1" });
-        }
-        if (path === "/api/projects/p1/events" && request.method === "POST") {
-          const body: unknown = await request.json();
-          expect(body).toMatchObject({
-            events: [
-              {
-                kind: "request",
-                data: {
-                  surface: "money",
-                  preview: "https://preview.example.com/pricing",
-                },
-              },
-            ],
-          });
-          return Response.json({
-            results: [
-              { id: "r1", clientId: "c", outcome: "recorded", loopId: "r1" },
-            ],
-          });
-        }
-        if (path === "/api/projects/p1") {
-          return Response.json({ openLoops: [] });
-        }
-        return Response.json({
-          events: [
-            {
-              kind: "project",
-              title: "Approved: Turn on the $9 price",
-              loopId: "r1",
-            },
-          ],
-        });
-      }),
-    );
-    const asked = await withClient((client) =>
-      client.callTool({
-        name: "buffalo.ask",
-        arguments: {
-          projectId: "p1",
-          briefVersion: 2,
-          title: "Turn on the $9 price",
-          surface: "money",
-          preview: "https://preview.example.com/pricing",
-        },
-      }),
-    );
-    expect(JSON.stringify(asked.content)).toContain("pending");
-    const answer = await withClient((client) =>
-      client.callTool({
-        name: "buffalo.ask",
-        arguments: { projectId: "p1", loopId: "r1" },
-      }),
-    );
-    expect(JSON.stringify(answer.content)).toContain("approved");
-  });
-
-  it("propose a brief line as a proposal, never a write", async () => {
-    vi.stubEnv("BUFFALO_TOKEN", "bpk_koda01.secretsecretsecretsecret");
-    vi.stubEnv("BUFFALO_API_URL", "https://buffaloprojects.com");
-    const bodies: unknown[] = [];
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
-        const request = new Request(input, init);
-        if (request.method === "POST") {
-          bodies.push(await request.json());
-          return Response.json({ project: { id: "p1" } });
-        }
-        return Response.json({ version: 1, markdown: "# P1" });
-      }),
-    );
-    await withClient((client) =>
-      client.callTool({
-        name: "buffalo.propose",
-        arguments: {
-          projectId: "p1",
-          briefVersion: 1,
-          section: "mustNotBreak",
-          text: "Dose reminders fire on time",
-          reason: "Three families rely on them",
-        },
-      }),
-    );
-    expect(bodies).toEqual([
-      {
-        op: "propose",
-        section: "mustNotBreak",
-        text: "Dose reminders fire on time",
-        reason: "Three families rely on them",
-      },
-    ]);
-  });
 });
 
 describe("a new agent's first calls", () => {
@@ -391,7 +251,7 @@ describe("a new agent's first calls", () => {
       vi.fn(async () => Response.json({ projects: [], people: {} })),
     );
     const result = await withClient((client) =>
-      client.callTool({ name: "buffalo.portfolio", arguments: {} }),
+      client.callTool({ name: "buffalo.project", arguments: {} }),
     );
     expect(result.isError ?? false).toBe(false);
     expect(text(result)).toContain("No projects reach this key yet");
@@ -408,7 +268,7 @@ describe("a new agent's first calls", () => {
       ),
     );
     const result = await withClient((client) =>
-      client.callTool({ name: "buffalo.portfolio", arguments: {} }),
+      client.callTool({ name: "buffalo.project", arguments: {} }),
     );
     const [first] = z
       .array(z.object({ text: z.string() }))
@@ -418,7 +278,7 @@ describe("a new agent's first calls", () => {
     );
   });
 
-  it("turn a wrong project id into a pointer at buffalo.portfolio", async () => {
+  it("turn a wrong project id into a pointer at listing projects", async () => {
     connectedWith(
       vi.fn(async () =>
         Response.json({ error: "Project is unavailable" }, { status: 404 }),
@@ -431,7 +291,7 @@ describe("a new agent's first calls", () => {
       }),
     );
     expect(result.isError).toBe(true);
-    expect(text(result)).toContain("buffalo.portfolio");
+    expect(text(result)).toContain("buffalo.project with no projectId");
     expect(text(result)).toContain("Project is unavailable");
   });
 
@@ -442,7 +302,7 @@ describe("a new agent's first calls", () => {
     for (const tool of tools) {
       const properties: Record<string, { description?: string }> =
         tool.inputSchema.properties ?? {};
-      for (const key of ["projectId", "loopId"]) {
+      for (const key of ["projectId"]) {
         if (properties[key]) {
           expect(
             properties[key]?.description,

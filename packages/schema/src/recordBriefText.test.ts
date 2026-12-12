@@ -45,8 +45,8 @@ describe("the brief in words", () => {
       nextStage: {
         to: "live",
         items: [
-          { label: "A public URL", done: false, who: "you" },
-          { label: "A first deploy", done: true, who: "agents" },
+          { label: "A site linked", done: false },
+          { label: "A first deploy", done: true },
         ],
       },
     });
@@ -62,9 +62,7 @@ describe("the brief in words", () => {
       "## In scope\n- (not written yet: propose a line, don't assume)",
     );
     expect(markdown).toContain("- Money: Ask first.");
-    expect(markdown).toContain(
-      "## To Live\n- A public URL (a person writes this)",
-    );
+    expect(markdown).toContain("## To Live\n- A site linked");
     expect(markdown).not.toContain("A first deploy");
     expect(markdown).toContain("x-buffalo-brief: 3");
   });

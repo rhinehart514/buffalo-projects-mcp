@@ -76,8 +76,8 @@ describe("the hosted, stateless record server", () => {
     expect(Object.keys(record?.inputSchema.properties ?? {})).toContain(
       "briefVersion",
     );
-    const portfolio = tools.find((tool) => tool.name === "buffalo.portfolio");
-    expect(Object.keys(portfolio?.inputSchema.properties ?? {})).not.toContain(
+    const project = tools.find((tool) => tool.name === "buffalo.project");
+    expect(Object.keys(project?.inputSchema.properties ?? {})).not.toContain(
       "briefVersion",
     );
   });
