@@ -411,7 +411,7 @@ describe.sequential("buffalo setup", () => {
     await rm(root, { recursive: true, force: true });
   });
 
-  it("links the folder by its origin, writes the brief, imports it and adds the hooks in one command", async () => {
+  it("links the folder by its origin, writes its notes, imports them and adds the hooks in one command", async () => {
     const asked: string[] = [];
     vi.stubGlobal(
       "fetch",
@@ -423,9 +423,7 @@ describe.sequential("buffalo setup", () => {
             match: { project: { id: "p1" }, source: {} },
           });
         }
-        return new Response("# Koda\n\nFree: the repo.", {
-          headers: { "x-buffalo-brief": "3" },
-        });
+        return new Response("# Koda\n\nShips weekly from the repo.");
       }),
     );
     await writeFile(join(root, "CLAUDE.md"), "# Rules\n", "utf8");
@@ -443,7 +441,7 @@ describe.sequential("buffalo setup", () => {
     expect(state.projectId).toBe("p1");
     await expect(
       readFile(join(root, ".buffalo", "context.md"), "utf8"),
-    ).resolves.toContain("buffalo-brief v3");
+    ).resolves.toContain("Ships weekly from the repo.");
     await expect(readFile(join(root, "CLAUDE.md"), "utf8")).resolves.toBe(
       "# Rules\n\n@.buffalo/context.md\n",
     );

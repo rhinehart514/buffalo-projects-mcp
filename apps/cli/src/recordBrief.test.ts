@@ -5,30 +5,25 @@ import process from "node:process";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { parseOptions } from "./cliOptions";
-import {
-  fileBriefVersion,
-  recordBriefCommand,
-  recordBriefFile,
-} from "./recordBrief";
+import { recordBriefCommand, recordBriefFile } from "./recordBrief";
 
-describe("the record brief file", () => {
+describe("the project notes file", () => {
   afterEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
 
-  it("says which version it holds and keeps secrets out", () => {
+  it("says when it was written and keeps secrets out", () => {
     const text = recordBriefFile(
       "# Kiln\n\nkey: token=sk-abcdefghijklmnopqrstuv",
-      4,
       new Date("2026-12-07T12:00:00Z"),
     );
-    expect(fileBriefVersion(text)).toBe(4);
-    expect(text).toContain("edit it on the project page");
+    expect(text).toContain("2026-12-07T12:00:00.000Z");
+    expect(text).toContain("edit them on the project page");
     expect(text).not.toContain("sk-abcdefghijklmnopqrstuv");
   });
 
-  it("writes the brief an agent's key reads into .buffalo/context.md", async () => {
+  it("writes the notes an agent's key reads into .buffalo/context.md, sending no brief version", async () => {
     vi.spyOn(console, "log").mockImplementation(() => undefined);
     const dir = await mkdtemp(join(tmpdir(), "bp-brief-"));
     vi.spyOn(process, "cwd").mockReturnValue(dir);
@@ -37,11 +32,9 @@ describe("the record brief file", () => {
         const request = new Request(input, init);
         expect(new URL(request.url).pathname).toBe("/api/projects/p1/brief");
         expect(new URL(request.url).searchParams.get("format")).toBe("md");
+        expect(request.headers.get("x-buffalo-brief")).toBeNull();
         return new Response(
-          "# Kiln\n\n## What you may touch\n- Money: Ask first.",
-          {
-            headers: { "x-buffalo-brief": "12" },
-          },
+          "# Kiln\n\n## Notes\n- Pilot with two bakeries.\n\n## What moves Stage next\n- A paying customer.",
         );
       },
     );
@@ -57,7 +50,8 @@ describe("the record brief file", () => {
     );
     expect(code).toBe(0);
     const written = await readFile(join(dir, ".buffalo/context.md"), "utf8");
-    expect(fileBriefVersion(written)).toBe(12);
-    expect(written).toContain("Money: Ask first.");
+    expect(written).toMatch(/^<!-- buffalo notes · /u);
+    expect(written).toContain("Pilot with two bakeries.");
+    expect(written).toContain("A paying customer.");
   });
 });

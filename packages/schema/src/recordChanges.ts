@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import {
   actorSchema,
+  EVENT_KIND_RULES,
   eventKindSchema,
   type RecordEvent,
 } from "./projectRecord";
@@ -42,7 +43,6 @@ export const recordChangeSchema = z
     sourceId: z.string().nullable(),
     /** When a source or check last stood behind it; null for what a person or agent said. */
     checkedAt: z.string().nullable(),
-    loopId: z.string().nullable(),
   })
   .strict();
 export type RecordChange = z.infer<typeof recordChangeSchema>;
@@ -62,6 +62,17 @@ export function changesCursorOf(
   return `${event.recordedAt}~${event.id}`;
 }
 
+/**
+ * Whether a stored event is a change a reader hears about. Loop transitions
+ * and kinds retired on 12/12 are history from the coordination layer, never
+ * live work; everything else is.
+ */
+export function isLiveChange(event: Pick<RecordEvent, "kind">): boolean {
+  return (
+    event.kind !== "loop" && EVENT_KIND_RULES[event.kind].retired === undefined
+  );
+}
+
 export function recordChangeOf(event: RecordEvent): RecordChange {
   return {
     id: event.id,
@@ -78,6 +89,5 @@ export function recordChangeOf(event: RecordEvent): RecordChange {
       event.sourceId !== null || CHECKED_KINDS.has(event.kind)
         ? event.at
         : null,
-    loopId: event.loopId,
   };
 }

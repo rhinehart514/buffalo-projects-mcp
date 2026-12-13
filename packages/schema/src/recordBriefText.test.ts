@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { recordBriefSchema, type RecordBrief } from "./projectRecord";
-import { boundaryRows, briefMarkdown } from "./recordBriefText";
+import { briefMarkdown } from "./recordBriefText";
 
 const brief: RecordBrief = recordBriefSchema.parse({
   version: 3,
@@ -31,11 +31,12 @@ const brief: RecordBrief = recordBriefSchema.parse({
       state: "proposed",
     },
   ],
+  // An owner's setting from before 12/12, still stored.
   boundaries: { money: "ask" },
 });
 
 describe("the brief in words", () => {
-  it("reads this stage's sections first, then other kept ones, with the rules and what's left", () => {
+  it("reads this stage's sections first, then other kept ones, and what's left", () => {
     const markdown = briefMarkdown({
       name: "Koda",
       line: "Reminders for families",
@@ -51,27 +52,21 @@ describe("the brief in words", () => {
       },
     });
 
-    expect(markdown).toContain("Brief v3 · Building");
+    expect(markdown).toContain("Stage: Building");
     expect(markdown.indexOf("## What we're making")).toBeLessThan(
       markdown.indexOf("## Price"),
     );
     expect(markdown).toContain("- A dose reminder app");
-    // A proposed line is never a rule.
+    // A stored proposed line is never read.
     expect(markdown).not.toContain("An agent's guess");
     expect(markdown).toContain(
-      "## In scope\n- (not written yet: propose a line, don't assume)",
+      "## In scope\n- (not written yet: don't assume)",
     );
-    expect(markdown).toContain("- Money: Ask first.");
     expect(markdown).toContain("## To Live\n- A site linked");
     expect(markdown).not.toContain("A first deploy");
-    expect(markdown).toContain("x-buffalo-brief: 3");
   });
 
-  it("lets nothing be touched on a paused project, whatever the owner chose", () => {
-    const rows = boundaryRows("live", "paused", brief);
-
-    expect(rows.every((row) => row.setting === "never")).toBe(true);
-    expect(rows.some((row) => row.chosen)).toBe(false);
+  it("says nothing about boundaries, versions or headers, whatever is stored", () => {
     const markdown = briefMarkdown({
       name: "Koda",
       line: "",
@@ -80,26 +75,17 @@ describe("the brief in words", () => {
       brief,
       nextStage: { to: "used", items: [] },
     });
-    expect(markdown).toContain("Brief v3 · Live · paused");
+    expect(markdown).toContain("Stage: Live · paused");
     expect(markdown).toContain("## Why it's paused");
     expect(markdown).toContain("## To Used\n- Nothing left");
-  });
-
-  it("marks the surfaces an owner chose against the stage's defaults", () => {
-    const money = boundaryRows("idea", "active", brief).find(
-      (row) => row.surface === "money",
-    );
-
-    expect(money).toEqual({
-      surface: "money",
-      setting: "ask",
-      stageDefault: "never",
-      chosen: true,
-    });
-    expect(
-      boundaryRows("paid", "active", brief).find(
-        (row) => row.surface === "repo",
-      ),
-    ).toMatchObject({ setting: "undo", chosen: false });
+    for (const gone of [
+      "What you may touch",
+      "Ask first",
+      "x-buffalo-brief",
+      "Brief v",
+      "propose",
+    ]) {
+      expect(markdown).not.toContain(gone);
+    }
   });
 });

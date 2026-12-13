@@ -1,11 +1,8 @@
-import { hostedRequestError } from "@buffalo/project-client";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 
-import { projectIdInputSchema } from "./briefMemory.js";
-
 import { content } from "./format.js";
-import { hostedFetch } from "./hosted.js";
+import { call, projectIdInputSchema } from "./hosted.js";
 
 /**
  * Funding from the record: one Project's confirmed company facts and evidence
@@ -15,8 +12,6 @@ import { hostedFetch } from "./hosted.js";
  */
 
 export const FUNDING_TOOL_NAMES = ["buffalo.funding"] as const;
-
-const jsonSchema = z.json();
 
 const programIdSchema = z
   .string()
@@ -39,12 +34,7 @@ export function registerFundingTools(server: McpServer): void {
       const path = `/api/projects/${encodeURIComponent(projectId)}/funding${
         programId ? `?program=${encodeURIComponent(programId)}` : ""
       }`;
-      const response = await hostedFetch(path);
-      if (!response.ok) {
-        const detail = await response.text().catch(() => "");
-        throw hostedRequestError(response, "read funding", detail || undefined);
-      }
-      return content(jsonSchema.parse(await response.json()));
+      return content(await call(path, "read funding"));
     },
   );
 }

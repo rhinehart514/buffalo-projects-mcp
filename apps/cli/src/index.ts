@@ -20,7 +20,6 @@ import {
   rememberProject,
   whichProjectError,
 } from "./cliWorkspace.js";
-import { workCommand } from "./workCommand.js";
 import { checkCommand } from "./checkCommand.js";
 import {
   CliActionError,
@@ -43,7 +42,7 @@ interface CliErrorOutput {
 // records the session's commits at session end (write). `buffalo hooks install`
 // wires both into Claude Code so the loop turns with zero manual steps.
 
-/** `buffalo brief` and `buffalo context --write`: the record's brief, as a file. */
+/** `buffalo brief` and `buffalo context --write`: the project's notes, as a file. */
 async function briefFile(argv: string[], options: CliOptions): Promise<number> {
   const session = await connect(options);
   if (!session) {
@@ -71,7 +70,7 @@ async function nextStep(options: CliOptions): Promise<string> {
       return "Next: buffalo login";
     }
     return (await readState())?.projectId
-      ? "Next: buffalo brief refreshes .buffalo/context.md; buffalo work does what was handed to you."
+      ? "Next: buffalo brief refreshes .buffalo/context.md: the project's notes and what moves its Stage next."
       : "Next: buffalo check, then buffalo setup in your project's folder.";
   } catch {
     return "Next: buffalo login";
@@ -141,10 +140,6 @@ export async function run(argv = process.argv.slice(2)): Promise<number> {
 
     if (command === "hooks") {
       return await hooksCommand(subcommand, options);
-    }
-
-    if (command === "work") {
-      return await workCommand(argv, options);
     }
 
     if (command === "check") {

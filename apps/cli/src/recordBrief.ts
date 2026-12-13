@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 
 import { createAuthenticatedFetch } from "@buffalo/project-client";
@@ -8,13 +8,11 @@ import { optionValue } from "./cliOptions.js";
 import { CliActionError, printJson } from "./cliOutput.js";
 import { cwdPath } from "./cliWorkspace.js";
 
-// `buffalo brief` (and `buffalo context --write`): the project record's brief
-// (what the project is, what agents may touch, what's left before its next
-// stage) written where every agent in this folder reads it. The brief is
-// edited on the project page, never in this file; the file says which version
-// it holds so a stale copy is easy to spot.
+// `buffalo brief` (and `buffalo context --write`): the project's notes (what
+// its owners wrote about it) and what moves its Stage next, written where every
+// agent in this folder reads it. The notes are edited on the project page,
+// never in this file; the first line says when it was written.
 
-const VERSION_LINE = /^<!-- buffalo-brief v(\d+) /u;
 const DEFAULT_CONTEXT_PATH = ".buffalo/context.md";
 const SECRET_PATTERNS: readonly RegExp[] = [
   /\bsk-[A-Za-z0-9_-]{16,}/gu,
@@ -33,7 +31,7 @@ function scrubSecrets(text: string): string {
   );
 }
 
-/** Where the brief goes: --path, else .buffalo/context.md, always inside this folder. */
+/** Where the notes go: --path, else .buffalo/context.md, always inside this folder. */
 function contextTarget(argv: readonly string[]): {
   absolute: string;
   relPath: string;
@@ -50,19 +48,9 @@ function contextTarget(argv: readonly string[]): {
   return { absolute: resolve(absolute), relPath: relPath.split(sep).join("/") };
 }
 
-/** The file's text: a version line, then the brief exactly as the record words it. */
-export function recordBriefFile(
-  markdown: string,
-  version: number,
-  at: Date,
-): string {
-  return `<!-- buffalo-brief v${version} · ${at.toISOString()} · edit it on the project page, not here -->\n\n${scrubSecrets(markdown).trimEnd()}\n`;
-}
-
-/** The brief version a file already holds, or null. */
-export function fileBriefVersion(text: string): number | null {
-  const match = VERSION_LINE.exec(text);
-  return match ? Number(match[1]) : null;
+/** The file's text: when it was written, then the notes exactly as the record words them. */
+export function recordBriefFile(markdown: string, at: Date): string {
+  return `<!-- buffalo notes · ${at.toISOString()} · edit them on the project page, not here -->\n\n${scrubSecrets(markdown).trimEnd()}\n`;
 }
 
 export async function recordBriefCommand(
@@ -93,8 +81,7 @@ export async function recordBriefCommand(
       status: response.status,
     });
   }
-  const version = Number(response.headers.get("x-buffalo-brief") ?? 0);
-  const text = recordBriefFile(await response.text(), version, new Date());
+  const text = recordBriefFile(await response.text(), new Date());
   const target = contextTarget(argv);
   if (options.dryRun) {
     if (options.json) {
@@ -102,7 +89,6 @@ export async function recordBriefCommand(
         ok: true,
         dryRun: true,
         path: target.relPath,
-        version,
         text,
       });
     } else {
@@ -110,19 +96,12 @@ export async function recordBriefCommand(
     }
     return 0;
   }
-  const held = fileBriefVersion(
-    await readFile(target.absolute, "utf8").catch(() => ""),
-  );
   await mkdir(dirname(target.absolute), { recursive: true });
   await writeFile(target.absolute, text, "utf8");
   if (options.json) {
-    printJson({ ok: true, path: target.relPath, version, previous: held });
+    printJson({ ok: true, path: target.relPath });
   } else if (!options.quiet) {
-    console.log(
-      held !== null && held !== version
-        ? `Wrote ${target.relPath}: brief v${version} (it held v${held}).`
-        : `Wrote ${target.relPath}: brief v${version}.`,
-    );
+    console.log(`Wrote ${target.relPath}: the project's notes and what moves its Stage next.`);
   }
   return 0;
 }

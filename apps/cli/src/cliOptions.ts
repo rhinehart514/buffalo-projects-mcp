@@ -82,7 +82,6 @@ export function positional(argv: string[]): string[] {
     "--git",
     "--quiet",
     "--all",
-    "--watch",
     "--help",
     "--write",
     "--gitignore",

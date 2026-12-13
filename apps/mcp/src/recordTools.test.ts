@@ -54,8 +54,48 @@ describe("project record tools", () => {
     for (const tool of record) {
       expect(tool.description).toContain("cannot publish");
       expect(tool.description).not.toMatch(
-        /Ask first|buffalo\.(portfolio|loop|inbox|hand|propose|ask)\b/u,
+        /Ask first|briefVersion|boundar|board|loop|inbox|buffalo\.(portfolio|loop|inbox|hand|propose|ask)\b/iu,
       );
+    }
+    for (const tool of tools) {
+      expect(Object.keys(tool.inputSchema.properties ?? {})).not.toContain(
+        "briefVersion",
+      );
+    }
+  });
+
+  it("offer only the kinds an agent writes, in the schema and the description", async () => {
+    const tools = await withClient(
+      async (client) => (await client.listTools()).tools,
+    );
+    const tool = tools.find((candidate) => candidate.name === "buffalo.record");
+    const writable = [
+      "note",
+      "check",
+      "measure",
+      "commit",
+      "release",
+      "deploy",
+      "focus",
+      "submission",
+    ];
+    expect(tool?.description).toContain(
+      `Kinds you can write: ${writable.join(", ")}.`,
+    );
+    const schema = JSON.stringify(tool?.inputSchema);
+    for (const kind of writable) {
+      expect(schema).toContain(`"${kind}"`);
+    }
+    for (const gone of [
+      "task",
+      "question",
+      "finding",
+      "request",
+      "next",
+      "loop",
+      "decision",
+    ]) {
+      expect(schema).not.toContain(`"${gone}"`);
     }
   });
 
@@ -65,27 +105,18 @@ describe("project record tools", () => {
     const fetchMock = vi.fn(
       async (input: string | URL | Request, init?: RequestInit) => {
         const request = new Request(input, init);
-        if (new URL(request.url).pathname === "/api/projects/p1/brief") {
-          return Response.json({ version: 4, markdown: "# P1" });
-        }
         expect(new URL(request.url).pathname).toBe("/api/projects/p1/events");
-        expect(request.headers.get("x-buffalo-brief")).toBe("4");
+        expect(request.headers.get("x-buffalo-brief")).toBeNull();
         expect(request.headers.get("authorization")).toBe(
           "Bearer bpk_koda01.secretsecretsecretsecret",
         );
         expect(await request.json()).toEqual({
           events: [
-            {
-              clientId: "run-7",
-              kind: "finding",
-              title: "Checkout returns 500",
-            },
+            { clientId: "run-7", kind: "note", title: "Checkout returns 500" },
           ],
         });
         return Response.json({
-          results: [
-            { id: "e1", clientId: "run-7", outcome: "recorded", loopId: "e1" },
-          ],
+          results: [{ id: "e1", clientId: "run-7", outcome: "recorded" }],
         });
       },
     );
@@ -95,19 +126,43 @@ describe("project record tools", () => {
         name: "buffalo.record",
         arguments: {
           projectId: "p1",
-          briefVersion: 4,
           events: [
-            {
-              clientId: "run-7",
-              kind: "finding",
-              title: "Checkout returns 500",
-            },
+            { clientId: "run-7", kind: "note", title: "Checkout returns 500" },
           ],
         },
       }),
     );
     expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(result.isError).toBeFalsy();
     expect(JSON.stringify(result.content)).toContain("recorded");
+  });
+
+  it("pass the record's refusal of a retired kind back to the agent", async () => {
+    vi.stubEnv("BUFFALO_TOKEN", "bpk_koda01.secretsecretsecretsecret");
+    vi.stubEnv("BUFFALO_API_URL", "https://buffaloprojects.com");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json(
+          {
+            error:
+              "task is retired since 12/12: record a note, or keep the work in your own tracker",
+          },
+          { status: 400 },
+        ),
+      ),
+    );
+    const result = await withClient((client) =>
+      client.callTool({
+        name: "buffalo.record",
+        arguments: {
+          projectId: "p1",
+          events: [{ clientId: "n1", kind: "note", title: "Shipped" }],
+        },
+      }),
+    );
+    expect(result.isError).toBe(true);
+    expect(JSON.stringify(result.content)).toContain("record a note");
   });
 
   it("reject a malformed event before anything leaves the machine", async () => {
@@ -126,19 +181,22 @@ describe("project record tools", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("read the brief first in buffalo.project, with its version", async () => {
+  it("read the owners' notes and the record in buffalo.project, with no brief version or board", async () => {
     vi.stubEnv("BUFFALO_TOKEN", "bpk_koda01.secretsecretsecretsecret");
     vi.stubEnv("BUFFALO_API_URL", "https://buffaloprojects.com");
+    const paths: string[] = [];
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
         const path = new URL(new Request(input, init).url).pathname;
-        return path === "/api/projects/p1/brief"
-          ? Response.json({
-              version: 7,
-              markdown: "# P1\n\n## What you may touch",
-            })
-          : Response.json({ project: { id: "p1" }, openLoops: [] });
+        paths.push(path);
+        if (path === "/api/projects/p1/brief") {
+          return Response.json({ markdown: "# P1\n\n## Who it's for" });
+        }
+        if (path === "/api/projects/p1/changes") {
+          return Response.json({ changes: [], cursor: "c1", more: false });
+        }
+        return Response.json({ project: { id: "p1" } });
       }),
     );
     const result = await withClient((client) =>
@@ -147,91 +205,16 @@ describe("project record tools", () => {
         arguments: { projectId: "p1" },
       }),
     );
+    expect(result.isError).toBeFalsy();
     const text = JSON.stringify(result.content);
-    expect(text).toContain("What you may touch");
-    expect(text).toContain('\\"briefVersion\\": 7');
-    expect(text.indexOf("briefVersion")).toBeLessThan(text.indexOf("record"));
-  });
-
-  it("carry the team board in buffalo.project, and never block on it", async () => {
-    vi.stubEnv("BUFFALO_TOKEN", "bpk_koda01.secretsecretsecretsecret");
-    vi.stubEnv("BUFFALO_API_URL", "https://buffaloprojects.com");
-    let boardUp = true;
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
-        const path = new URL(new Request(input, init).url).pathname;
-        if (path === "/api/projects/p1/brief") {
-          return Response.json({ version: 7, markdown: "# P1" });
-        }
-        if (path === "/api/projects/p1/board") {
-          return boardUp
-            ? Response.json({
-                projectId: "p1",
-                lanes: [{ key: "maya", name: "Maya Ortiz", you: false }],
-                items: [],
-                money: { open: 2, tiles: [] },
-              })
-            : Response.json({ error: "down" }, { status: 503 });
-        }
-        return Response.json({ project: { id: "p1" }, openLoops: [] });
-      }),
-    );
-    const read = () =>
-      withClient((client) =>
-        client.callTool({
-          name: "buffalo.project",
-          arguments: { projectId: "p1" },
-        }),
-      );
-    const withBoard = await read();
-    expect(withBoard.isError).toBeFalsy();
-    expect(JSON.stringify(withBoard.content)).toContain("Maya Ortiz");
-    boardUp = false;
-    const without = await read();
-    expect(without.isError).toBeFalsy();
-    const text = JSON.stringify(without.content);
-    expect(text).toContain('\\"briefVersion\\": 7');
-    expect(text).toContain('\\"board\\": null');
-  });
-
-  it("hand back the new brief when it changed mid-work, writing nothing", async () => {
-    vi.stubEnv("BUFFALO_TOKEN", "bpk_koda01.secretsecretsecretsecret");
-    vi.stubEnv("BUFFALO_API_URL", "https://buffaloprojects.com");
-    let version = 3;
-    const writes: (string | null)[] = [];
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
-        const request = new Request(input, init);
-        if (new URL(request.url).pathname === "/api/projects/p1/brief") {
-          return Response.json({ version, markdown: `# P1 v${version}` });
-        }
-        writes.push(request.headers.get("x-buffalo-brief"));
-        version = 5;
-        return Response.json(
-          {
-            error: "The brief changed (v3 to v5); read it again",
-            code: "conflict",
-          },
-          { status: 409 },
-        );
-      }),
-    );
-    const result = await withClient((client) =>
-      client.callTool({
-        name: "buffalo.record",
-        arguments: {
-          projectId: "p1",
-          briefVersion: 3,
-          events: [{ clientId: "n1", kind: "note", title: "Shipped" }],
-        },
-      }),
-    );
-    expect(writes).toEqual(["3"]);
-    const text = JSON.stringify(result.content);
-    expect(text).toContain("Nothing was written");
-    expect(text).toContain("# P1 v5");
+    expect(text).toContain("Who it's for");
+    expect(text).toContain('\\"changesCursor\\": \\"c1\\"');
+    expect(text).not.toMatch(/briefVersion|board/u);
+    expect(paths.sort()).toEqual([
+      "/api/projects/p1",
+      "/api/projects/p1/brief",
+      "/api/projects/p1/changes",
+    ]);
   });
 });
 

@@ -422,7 +422,7 @@ export async function logSessionCommand(options: CliOptions): Promise<number> {
 }
 
 // Wire the self-loop into Claude Code: SessionStart injects your record as
-// memory (and, in a folder with a project, writes its brief), Stop records the
+// memory (and, in a folder with a project, writes its notes), Stop records the
 // session's commits. Merges into existing settings without clobbering other
 // hooks. `--git` also installs a post-commit hook.
 const HOOK_SESSION_START = "buffalo context";
@@ -535,10 +535,10 @@ function hookLines(written: HooksWritten): string[] {
     "SessionStart → your record is injected as memory",
     ...(written.brief
       ? [
-          "SessionStart → the project's brief is rewritten to .buffalo/context.md",
+          "SessionStart → .buffalo/context.md is rewritten with the project's notes and what moves its Stage next",
         ]
       : [
-          "Brief hook skipped: this folder isn't linked to a project (run `buffalo setup`)",
+          "Notes hook skipped: this folder isn't linked to a project (run `buffalo setup`)",
         ]),
     "Stop → this session's commits join the project's timeline",
     ...(written.gitHook
@@ -568,7 +568,7 @@ async function installHooks(options: CliOptions): Promise<number> {
 
 const CONTEXT_IMPORT = "@.buffalo/context.md";
 
-/** Claude Code reads CLAUDE.md, and an @ line pulls the brief in with it. */
+/** Claude Code reads CLAUDE.md, and an @ line pulls the notes in with it. */
 async function importBriefInClaudeMd(): Promise<
   "added" | "present" | "created"
 > {
@@ -595,7 +595,7 @@ async function importBriefInClaudeMd(): Promise<
 /**
  * `buffalo setup`: everything an agent in this folder needs, in one command.
  * Links the folder to its project (from --project, .buffalo/state.json or the
- * repo's origin on the record), writes the brief to .buffalo/context.md,
+ * repo's origin on the record), writes its notes to .buffalo/context.md,
  * imports it from CLAUDE.md, and adds the Claude Code hooks that keep both
  * current.
  */
@@ -635,7 +635,7 @@ export async function setupCommand(options: CliOptions): Promise<number> {
     found.from === "git-remote"
       ? "Linked by this repo's origin; saved in .buffalo/state.json"
       : "Linked in .buffalo/state.json",
-    "Wrote .buffalo/context.md: the brief, what agents may touch, what's left to the next stage",
+    "Wrote .buffalo/context.md: the project's notes and what moves its Stage next",
     claudeMd === "present"
       ? "CLAUDE.md already imports it"
       : `CLAUDE.md ${claudeMd === "created" ? "created" : "now"} imports it (${CONTEXT_IMPORT})`,

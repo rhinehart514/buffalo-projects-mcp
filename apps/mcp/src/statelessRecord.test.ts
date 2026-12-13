@@ -29,57 +29,31 @@ async function oneRequest<T>(run: (client: Client) => Promise<T>): Promise<T> {
 const event = { clientId: "run-1", kind: "note", title: "Shipped" };
 
 describe("the hosted, stateless record server", () => {
-  it("refuses a write that doesn't say which brief it was made under", async () => {
+  it("writes on a fresh connection without reading anything first", async () => {
     vi.stubEnv("BUFFALO_TOKEN", "bpk_koda01.secretsecretsecretsecret");
-    const fetchMock = vi.fn();
-    vi.stubGlobal("fetch", fetchMock);
+    const sent: { path: string; brief: string | null }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+        const request = new Request(input, init);
+        sent.push({
+          path: new URL(request.url).pathname,
+          brief: request.headers.get("x-buffalo-brief"),
+        });
+        return Response.json({
+          results: [{ id: "e1", clientId: "run-1", outcome: "recorded" }],
+        });
+      }),
+    );
     const result = await oneRequest((client) =>
       client.callTool({
         name: "buffalo.record",
         arguments: { projectId: "p1", events: [event] },
       }),
     );
-    expect(JSON.stringify(result.content)).toContain("Nothing was written");
-    // It never fetches the latest brief to write under instead.
-    expect(fetchMock).not.toHaveBeenCalled();
-  });
-
-  it("sends the version the agent read, so a changed brief is a conflict", async () => {
-    vi.stubEnv("BUFFALO_TOKEN", "bpk_koda01.secretsecretsecretsecret");
-    const sent: (string | null)[] = [];
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
-        const request = new Request(input, init);
-        if (new URL(request.url).pathname === "/api/projects/p1/brief") {
-          return Response.json({ version: 5, markdown: "# P1 v5" });
-        }
-        sent.push(request.headers.get("x-buffalo-brief"));
-        return new Response("brief changed", { status: 409 });
-      }),
-    );
-    const result = await oneRequest((client) =>
-      client.callTool({
-        name: "buffalo.record",
-        arguments: { projectId: "p1", briefVersion: 4, events: [event] },
-      }),
-    );
-    expect(sent).toEqual(["4"]);
-    expect(JSON.stringify(result.content)).toContain("v4 to v5");
-  });
-
-  it("asks writes for their brief version", async () => {
-    const tools = await oneRequest(
-      async (client) => (await client.listTools()).tools,
-    );
-    const record = tools.find((tool) => tool.name === "buffalo.record");
-    expect(Object.keys(record?.inputSchema.properties ?? {})).toContain(
-      "briefVersion",
-    );
-    const project = tools.find((tool) => tool.name === "buffalo.project");
-    expect(Object.keys(project?.inputSchema.properties ?? {})).not.toContain(
-      "briefVersion",
-    );
+    expect(result.isError).toBeFalsy();
+    expect(sent).toEqual([{ path: "/api/projects/p1/events", brief: null }]);
+    expect(JSON.stringify(result.content)).toContain("recorded");
   });
 
   it("catches a teammate's agent up on what changed since its cursor", async () => {
@@ -91,7 +65,7 @@ describe("the hosted, stateless record server", () => {
         const url = new URL(new Request(input, init).url);
         paths.push(`${url.pathname}${url.search}`);
         if (url.pathname === "/api/projects/p1/brief") {
-          return Response.json({ version: 2, markdown: "# P1 v2" });
+          return Response.json({ markdown: "# P1" });
         }
         if (url.pathname === "/api/projects/p1/changes") {
           return Response.json({

@@ -3,8 +3,8 @@ import type { BriefLine, RecordBrief } from "./projectRecord";
 /**
  * Company facts: what a program asks about the company behind a Project that
  * no repo or site can show. They live in the brief's `company` section, one
- * `key: value` per line, so owners write them, agents only propose them, and
- * every teammate's agent reuses the same confirmed answer.
+ * `key: value` per line, so owners write them and every teammate's agent
+ * reuses the same confirmed answer.
  */
 
 export const COMPANY_FACT_KEYS = [

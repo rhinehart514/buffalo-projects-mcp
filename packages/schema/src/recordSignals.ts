@@ -4,19 +4,12 @@ import { actorSchema } from "./projectRecord";
 
 /**
  * Signals: what just changed for one person, for the notices email. One
- * document per recipient per change, kept for two weeks. What's already
- * waiting is the inbox's job; signals are only the news.
+ * document per recipient per change, kept for two weeks. Signals are only
+ * the news. Stored signals of kinds retired on 12/12 (handed, request-opened,
+ * question, came-back) lapse unread.
  */
 
 export const signalKindSchema = z.enum([
-  /** Work was handed to you. */
-  "handed",
-  /** An agent asks to cross an Ask-first boundary: a person answers. */
-  "request-opened",
-  /** Someone asked a question only a person can answer. */
-  "question",
-  /** Work you wrote was finished or dropped by someone else. */
-  "came-back",
   /** Someone sent a project's link asks to work on it: an owner answers. */
   "join-asked",
   /** A person is now on a project with you, or you are on theirs. */
@@ -46,7 +39,6 @@ export const recordSignalSchema = z
     kind: signalKindSchema,
     projectId: z.string().min(1).max(128),
     projectName: z.string().max(120),
-    loopId: z.string().max(128).nullable(),
     title: z.string().max(280),
     by: actorSchema,
     at: z.string().datetime(),

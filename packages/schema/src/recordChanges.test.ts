@@ -4,6 +4,7 @@ import type { RecordEvent } from "./projectRecord";
 import {
   changesCursorOf,
   changesCursorSchema,
+  isLiveChange,
   recordChangeOf,
 } from "./recordChanges";
 import { companyKeyOf } from "./recordCompany";
@@ -58,5 +59,37 @@ describe("changes", () => {
   it("name the company key a line sets, or none", () => {
     expect(companyKeyOf("raised: 0")).toBe("raised");
     expect(companyKeyOf("we raised nothing")).toBeNull();
+  });
+});
+
+describe("live changes", () => {
+  it("leave out loop transitions and every kind retired on 12/12", () => {
+    for (const kind of [
+      "loop",
+      "task",
+      "question",
+      "finding",
+      "request",
+      "next",
+    ] as const) {
+      expect(isLiveChange({ kind }), kind).toBe(false);
+    }
+    for (const kind of [
+      "note",
+      "decision",
+      "check",
+      "deploy",
+      "submission",
+      "focus",
+      "project",
+    ] as const) {
+      expect(isLiveChange({ kind }), kind).toBe(true);
+    }
+  });
+
+  it("carry no loop", () => {
+    expect(recordChangeOf(event({ loopId: "old" }))).not.toHaveProperty(
+      "loopId",
+    );
   });
 });

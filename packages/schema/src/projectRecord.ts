@@ -5,9 +5,9 @@ export type JsonParser<T> = Pick<z.ZodType<T>, "parse">;
 
 /**
  * The project record: one Project id that people and agents share. Sources
- * attach to it, Events record what happened, Loops hold what is still open.
- * Everything else (stage, brief, portfolio, public pages) is computed from
- * these and never written by hand.
+ * attach to it and Events record what happened. Everything else (stage,
+ * portfolio, public pages) is computed from these and never written by hand;
+ * the brief is the owners' own notes.
  */
 
 export const RECORD_LIMITS = Object.freeze({
@@ -18,7 +18,6 @@ export const RECORD_LIMITS = Object.freeze({
   lineLength: 240,
   owners: 20,
   keysPerHolder: 50,
-  claimMinutes: { min: 1, max: 24 * 60, default: 30 },
   clientId: 200,
 });
 
@@ -31,7 +30,7 @@ const id = z
 const trimmed = (max: number) => z.string().trim().min(1).max(max);
 const iso = z.string().datetime();
 
-/** Who did something. Every event and loop transition carries one. */
+/** Who did something. Every event carries one. */
 export const actorSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("person"), id }).strict(),
   z
@@ -68,86 +67,19 @@ export const recordStageSchema = z.enum([
 export type RecordStage = z.infer<typeof recordStageSchema>;
 
 /**
- * Boundaries: what agents may touch in the world on a Project. Each surface is
- * free, free with undo (an agent may ship it if it can be rolled back, and
- * says how), ask first (a person approves a request), or never. The stage
- * sets the defaults; owners override one surface at a time.
+ * Boundaries (what agents could touch, by surface) were retired on 12/12.
+ * Stored briefs still carry the owners' old settings, and the release before
+ * it reads them, so they are parsed and written back untouched, never shown.
  */
-export const boundarySurfaceSchema = z.enum([
-  "repo",
-  "site",
-  "users",
-  "money",
-  "outreach",
-  "public",
-]);
-export type BoundarySurface = z.infer<typeof boundarySurfaceSchema>;
-export const BOUNDARY_SURFACES = boundarySurfaceSchema.options;
-
-export const boundarySettingSchema = z.enum(["free", "undo", "ask", "never"]);
-export type BoundarySetting = z.infer<typeof boundarySettingSchema>;
-
-export type Boundaries = Readonly<Record<BoundarySurface, BoundarySetting>>;
-
-/** Only what owners changed; everything else follows the stage. */
-export const boundaryOverridesSchema = z.partialRecord(
-  boundarySurfaceSchema,
-  boundarySettingSchema,
+const storedBoundariesSchema = z.partialRecord(
+  z.enum(["repo", "site", "users", "money", "outreach", "public"]),
+  z.enum(["free", "undo", "ask", "never"]),
 );
-export type BoundaryOverrides = z.infer<typeof boundaryOverridesSchema>;
-
-const EARLY_BOUNDARIES: Boundaries = {
-  repo: "free",
-  site: "free",
-  users: "never",
-  money: "never",
-  outreach: "ask",
-  public: "ask",
-};
-const LIVE_BOUNDARIES: Boundaries = {
-  repo: "undo",
-  site: "undo",
-  users: "never",
-  money: "ask",
-  outreach: "ask",
-  public: "ask",
-};
-const STILL_BOUNDARIES: Boundaries = {
-  repo: "never",
-  site: "never",
-  users: "never",
-  money: "never",
-  outreach: "never",
-  public: "never",
-};
-
-/** What the stage alone allows, before any owner's override. */
-export function stageBoundaries(
-  stage: RecordStage,
-  status: "active" | "paused" | "archived",
-): Boundaries {
-  if (status !== "active") {
-    return STILL_BOUNDARIES;
-  }
-  return stage === "idea" || stage === "building"
-    ? EARLY_BOUNDARIES
-    : LIVE_BOUNDARIES;
-}
-
-/** The boundaries in force: a paused or archived Project lets nothing be touched. */
-export function boundariesFor(
-  stage: RecordStage,
-  status: "active" | "paused" | "archived",
-  overrides: BoundaryOverrides,
-): Boundaries {
-  const base = stageBoundaries(stage, status);
-  return status === "active" ? { ...base, ...overrides } : base;
-}
 
 /**
- * The brief: what a Project is and where it's going, in short owned lines.
- * Which sections it asks for depends on the stage. People write lines; agents
- * only propose them, and a person accepts or dismisses each one.
+ * The brief: the owners' own notes on what a Project is and where it's going,
+ * in short lines. Which sections it asks for depends on the stage. Only a
+ * person writes a line; nothing is ever refused for an older brief.
  */
 export const briefSectionSchema = z.enum([
   "problem",
@@ -197,13 +129,17 @@ export const briefLineSchema = z
     id,
     section: briefSectionSchema,
     text: z.string().trim().min(1).max(RECORD_BRIEF_LIMITS.line),
-    /** Who stands behind it: the person who wrote or accepted it. */
+    /** Who stands behind it: the person who wrote it. */
     by: actorSchema,
     at: iso,
-    /** An agent's line waits for a person; it is never a rule until accepted. */
+    /**
+     * Only "kept" lines are read. "proposed" lines (an agent's suggestion,
+     * retired on 12/12) stay stored for the release before and are ignored.
+     */
     state: z.enum(["kept", "proposed"]),
-    /** The agent that first proposed a kept line, when one did. */
+    /** Stored on lines accepted before 12/12; never written since. */
     proposedBy: actorSchema.optional(),
+    /** Stored on proposed lines; never written since 12/12. */
     reason: z.string().trim().max(RECORD_BRIEF_LIMITS.line).optional(),
   })
   .strict();
@@ -211,12 +147,13 @@ export type BriefLine = z.infer<typeof briefLineSchema>;
 
 export const recordBriefSchema = z
   .object({
-    /** Goes up whenever a kept line or a boundary changes. Agents cite it. */
+    /** Goes up whenever a kept line changes. */
     version: z.number().int().min(1),
     lines: z
       .array(briefLineSchema)
       .max(RECORD_BRIEF_LIMITS.lines + RECORD_BRIEF_LIMITS.proposals),
-    boundaries: boundaryOverridesSchema,
+    /** Retired on 12/12: kept as stored, `{}` on a new brief, never read. */
+    boundaries: storedBoundariesSchema,
   })
   .strict();
 export type RecordBrief = z.infer<typeof recordBriefSchema>;
@@ -227,52 +164,48 @@ export const EMPTY_BRIEF: RecordBrief = Object.freeze({
   boundaries: {},
 });
 
-/** One change to a brief. Writing, accepting and boundaries are a person's. */
-export const briefOpSchema = z.discriminatedUnion("op", [
-  z
-    .object({
-      op: z.literal("write"),
-      section: briefSectionSchema,
-      text: z.string().trim().max(RECORD_BRIEF_LIMITS.line),
-      /** Replaces this line; empty text removes it. */
-      lineId: id.optional(),
-    })
-    .strict(),
-  z
-    .object({
-      op: z.literal("propose"),
-      section: briefSectionSchema,
-      text: z.string().trim().min(1).max(RECORD_BRIEF_LIMITS.line),
-      reason: z.string().trim().max(RECORD_BRIEF_LIMITS.line).optional(),
-    })
-    .strict(),
-  z.object({ op: z.literal("accept"), lineId: id }).strict(),
-  z.object({ op: z.literal("dismiss"), lineId: id }).strict(),
-  z
-    .object({
-      op: z.literal("boundary"),
-      surface: boundarySurfaceSchema,
-      /** null returns the surface to what the stage allows. */
-      setting: boundarySettingSchema.nullable(),
-    })
-    .strict(),
-]);
+/** Brief changes retired on 12/12, each with what to do instead. */
+export const RETIRED_BRIEF_OPS = Object.freeze({
+  propose:
+    "propose is retired since 12/12: agents don't write the brief. Record a note, and an owner writes the line if they agree",
+  accept:
+    "accept is retired since 12/12: there are no proposed lines to accept. Write the line yourself",
+  dismiss:
+    "dismiss is retired since 12/12: proposed lines are no longer shown. Nothing to dismiss",
+  boundary:
+    "boundary is retired since 12/12: the brief holds the owners' notes only. Write a line if agents should know a rule",
+} satisfies Record<string, string>);
+
+const retiredBriefOpSchema = z
+  .object({ op: z.enum(["propose", "accept", "dismiss", "boundary"]) })
+  .loose();
+
+/** One change to a brief: a person writes, replaces or removes a line. */
+export const briefOpSchema = z.discriminatedUnion(
+  "op",
+  [
+    z
+      .object({
+        op: z.literal("write"),
+        section: briefSectionSchema,
+        text: z.string().trim().max(RECORD_BRIEF_LIMITS.line),
+        /** Replaces this line; empty text removes it. */
+        lineId: id.optional(),
+      })
+      .strict(),
+  ],
+  {
+    error: (issue) => {
+      const retired = retiredBriefOpSchema.safeParse(issue.input).data;
+      return retired ? RETIRED_BRIEF_OPS[retired.op] : undefined;
+    },
+  },
+);
 export type BriefOp = z.infer<typeof briefOpSchema>;
 
-/** An agent asking to cross a boundary, or saying what it shipped. */
-export const requestDataSchema = z
-  .object({
-    surface: boundarySurfaceSchema,
-    /** Where a person can see the result before saying yes. */
-    preview: z.string().url().max(2048).optional(),
-  })
-  .strict();
+/** What a deploy or release may say: how to take it back, for whoever does. */
 export const shipDataSchema = z
-  .object({
-    surface: boundarySurfaceSchema.optional(),
-    /** How to take it back, for whoever does: a command, a deploy to restore. */
-    undo: z.string().trim().min(1).max(500).optional(),
-  })
+  .object({ undo: z.string().trim().min(1).max(500).optional() })
   .strict();
 
 /** A name owners give to a set of Projects: Web, Hardware, Marshall's. */
@@ -333,6 +266,10 @@ export const recordSourceSchema = z
   .strict();
 export type RecordSource = z.infer<typeof recordSourceSchema>;
 
+/**
+ * Every kind a stored event may carry. finding, task, question, request,
+ * next and loop are stored history from before 12/12: read, never written.
+ */
 export const eventKindSchema = z.enum([
   "note",
   "decision",
@@ -353,65 +290,49 @@ export const eventKindSchema = z.enum([
   "project",
   /** A person sent an application; the record keeps it so nobody sends it twice. */
   "submission",
-  /** What one person on a project says they'll do next, in their own words. */
   "next",
 ]);
 export type EventKind = z.infer<typeof eventKindSchema>;
 
-export const loopKindSchema = z.enum([
-  "finding",
-  "task",
-  "question",
-  "decision",
-  "request",
-]);
-export type LoopKind = z.infer<typeof loopKindSchema>;
-
-/** Who can close a loop: any actor with access, or only a person. */
-export const loopNeedsSchema = z.enum(["any", "person"]);
-export type LoopNeeds = z.infer<typeof loopNeedsSchema>;
-
 /**
  * Shared infrastructure, different behavior. Each kind says who may write it,
- * whether it opens a Loop, whether a newer one supersedes an older one with
- * the same key, and whether a person may ever publish it.
+ * whether a newer one supersedes an older one with the same key, and whether
+ * a person may ever publish it. A retired kind says what to do instead.
  */
 export interface EventKindRule {
   readonly writers: readonly Actor["kind"][];
-  readonly opens?: { readonly kind: LoopKind; readonly needs: LoopNeeds };
   readonly supersedes?: boolean;
   readonly ttlMinutes?: number;
   readonly publishable: boolean;
   /** Only written by the record itself, never by a caller. */
   readonly internal?: boolean;
+  /** Retired on 12/12: stored history only. A write is refused with this. */
+  readonly retired?: string;
 }
+
+const RETIRED = (message: string): EventKindRule => ({
+  writers: [],
+  publishable: false,
+  retired: message,
+});
 
 export const EVENT_KIND_RULES: Readonly<Record<EventKind, EventKindRule>> = {
   note: { writers: ["person", "agent"], publishable: true },
-  // An agent's decision is a proposal: it opens a loop only a person closes.
-  decision: { writers: ["person", "agent"], publishable: true },
-  finding: {
-    writers: ["person", "agent", "source"],
-    opens: { kind: "finding", needs: "any" },
-    publishable: false,
-  },
-  task: {
-    writers: ["person", "agent", "system"],
-    opens: { kind: "task", needs: "any" },
-    publishable: false,
-  },
-  question: {
-    // The system files a reply from outside (an answered Ask) as one: only a person reads it.
-    writers: ["person", "agent", "system"],
-    opens: { kind: "question", needs: "person" },
-    publishable: false,
-  },
-  // An agent asking to cross an Ask-first boundary: only a person answers.
-  request: {
-    writers: ["agent"],
-    opens: { kind: "request", needs: "person" },
-    publishable: false,
-  },
+  // A decision is a person's. An agent records a note; before 12/12 its
+  // decision waited for a person to close it.
+  decision: { writers: ["person"], publishable: true },
+  finding: RETIRED(
+    "finding is retired since 12/12: record a check with its result, or a note",
+  ),
+  task: RETIRED(
+    "task is retired since 12/12: record a note, or keep the work in your own tracker",
+  ),
+  question: RETIRED(
+    "question is retired since 12/12: ask the person directly, and record a note of the answer",
+  ),
+  request: RETIRED(
+    "request is retired since 12/12: nothing waits for approval on the record. Ask an owner directly, then record what shipped as a deploy, release or note",
+  ),
   check: {
     writers: ["agent", "source", "system"],
     supersedes: true,
@@ -434,7 +355,7 @@ export const EVENT_KIND_RULES: Readonly<Record<EventKind, EventKindRule>> = {
     publishable: false,
   },
   loop: {
-    writers: ["person", "agent", "system"],
+    writers: [],
     publishable: false,
     internal: true,
   },
@@ -450,10 +371,15 @@ export const EVENT_KIND_RULES: Readonly<Record<EventKind, EventKindRule>> = {
   },
   // Recorded after a person submitted, by them or their agent; never a send.
   submission: { writers: ["person", "agent"], publishable: false },
-  // Each person's own line for the week: only they write it, the newest
-  // replaces the last, and it never reaches a share link or the Stage.
-  next: { writers: ["person"], supersedes: true, publishable: false },
+  next: RETIRED(
+    "next is retired since 12/12: record a note, or keep plans in your own tracker",
+  ),
 };
+
+/** Whether a stored event is history from a kind retired on 12/12. */
+export function isRetiredKind(kind: EventKind): boolean {
+  return EVENT_KIND_RULES[kind].retired !== undefined;
+}
 
 /** Kind-specific data. Kinds not listed carry no data. */
 export const measureDataSchema = z
@@ -489,33 +415,6 @@ export const orderDataSchema = z
   })
   .strict();
 
-/** How much an open finding or task matters, from whoever raised it. */
-export const severitySchema = z.enum([
-  "critical",
-  "high",
-  "medium",
-  "low",
-  "info",
-]);
-export type Severity = z.infer<typeof severitySchema>;
-export const severityDataSchema = z
-  .object({ severity: severitySchema })
-  .strict();
-
-/** Who an open item is handed to: a person, or one of their agents by name. */
-export const assigneeSchema = z
-  .object({ holderId: id, label: z.string().trim().min(1).max(60).nullable() })
-  .strict();
-export type Assignee = z.infer<typeof assigneeSchema>;
-
-/** A task's severity, and whom it is handed to. */
-export const taskDataSchema = z
-  .object({
-    severity: severitySchema.optional(),
-    assignee: assigneeSchema.optional(),
-  })
-  .strict();
-
 /** Any kind's data that carries a name: the key a newer event supersedes by. */
 export const namedDataSchema = z.looseObject({ name: z.string() });
 
@@ -536,9 +435,6 @@ export const EVENT_DATA_SCHEMAS: Partial<Record<EventKind, z.ZodType>> = {
   reading: readingDataSchema,
   focus: focusDataSchema,
   order: orderDataSchema,
-  finding: severityDataSchema.optional(),
-  task: taskDataSchema.optional(),
-  request: requestDataSchema,
   deploy: shipDataSchema.optional(),
   release: shipDataSchema.optional(),
   submission: submissionDataSchema,
@@ -554,13 +450,31 @@ export const eventInputSchema = z
     body: z.string().trim().max(RECORD_LIMITS.body).optional(),
     at: iso.optional(),
     sourceId: id.optional(),
-    /** Closes this loop when the kind can close one (decision, note). */
-    resolves: id.optional(),
     url: z.string().url().max(2048).optional(),
     data: z.unknown().optional(),
   })
   .strict();
 export type EventInput = z.infer<typeof eventInputSchema>;
+
+/**
+ * The kinds an agent writes. A test holds this to `EVENT_KIND_RULES`, so it
+ * names exactly the kinds whose writers include agents, none retired or internal.
+ */
+export const agentEventKindSchema = eventKindSchema.extract([
+  "note",
+  "check",
+  "measure",
+  "commit",
+  "release",
+  "deploy",
+  "focus",
+  "submission",
+]);
+
+/** An event as an agent sends it: the same input, its kind one an agent writes. */
+export const agentEventInputSchema = eventInputSchema.extend({
+  kind: agentEventKindSchema,
+});
 
 export const recordEventSchema = z
   .object({
@@ -581,6 +495,7 @@ export const recordEventSchema = z
     contentHash: z.string().length(64),
     /** Present when a newer event of the same kind and key replaces this one. */
     supersedeKey: z.string().nullable(),
+    /** The loop an event opened or closed before 12/12; null on everything since. */
     loopId: id.nullable(),
     expiresAt: iso.nullable(),
     published: z.boolean(),
@@ -588,73 +503,10 @@ export const recordEventSchema = z
   .strict();
 export type RecordEvent = z.infer<typeof recordEventSchema>;
 
-export const loopStateSchema = z.enum(["open", "claimed", "closed"]);
-export type LoopState = z.infer<typeof loopStateSchema>;
-export const loopOutcomeSchema = z.enum(["done", "dropped", "expired"]);
-export type LoopOutcome = z.infer<typeof loopOutcomeSchema>;
-
-export const recordLoopSchema = z
-  .object({
-    id,
-    projectId: id,
-    kind: loopKindSchema,
-    needs: loopNeedsSchema,
-    title: trimmed(RECORD_LIMITS.title),
-    state: loopStateSchema,
-    openedBy: actorSchema,
-    openedAt: iso,
-    openEventId: id,
-    /** Server snapshot at ask time. Older asks must be reissued for approval. */
-    review: z
-      .object({
-        projectRevision: z.number().int().positive(),
-        briefVersion: z.number().int().nonnegative(),
-        artifact: z.string().nullable(),
-        surface: boundarySurfaceSchema,
-      })
-      .strict()
-      .optional(),
-    claim: z.object({ actor: actorSchema, until: iso }).strict().nullable(),
-    outcome: loopOutcomeSchema.nullable(),
-    closedBy: actorSchema.nullable(),
-    closedAt: iso.nullable(),
-    evidence: z.array(id).max(20),
-    revision: z.number().int().min(1),
-    /** Carried from the event that opened it, when that said. */
-    severity: severitySchema.optional(),
-    /** Handed to a person or one of their agents; anyone else leaves it be. */
-    assignee: assigneeSchema.nullable().optional(),
-  })
-  .strict();
-export type RecordLoop = z.infer<typeof recordLoopSchema>;
-
-export const loopActionSchema = z.discriminatedUnion("action", [
-  z
-    .object({
-      action: z.literal("claim"),
-      minutes: z
-        .number()
-        .int()
-        .min(RECORD_LIMITS.claimMinutes.min)
-        .max(RECORD_LIMITS.claimMinutes.max)
-        .default(RECORD_LIMITS.claimMinutes.default),
-    })
-    .strict(),
-  z.object({ action: z.literal("release") }).strict(),
-  z
-    .object({
-      action: z.literal("close"),
-      outcome: z.enum(["done", "dropped"]),
-      evidence: z.array(id).max(20).default([]),
-    })
-    .strict(),
-  z
-    .object({ action: z.literal("assign"), to: assigneeSchema.nullable() })
-    .strict(),
-]);
-export type LoopAction = z.infer<typeof loopActionSchema>;
-
-/** What an agent key may do. Publishing and membership are never scopes. */
+/**
+ * What an agent key may do. Publishing and membership are never scopes.
+ * "loops" is stored on keys minted before 12/12 and grants nothing.
+ */
 export const agentScopeSchema = z.enum([
   "read",
   "record",
@@ -684,9 +536,9 @@ export const agentKeyInputSchema = z
   .object({
     label: trimmed(60),
     scopes: z
-      .array(agentScopeSchema)
+      .array(agentScopeSchema.exclude(["loops"]))
       .min(1)
-      .default(["read", "record", "loops"]),
+      .default(["read", "record"]),
     projectIds: z.array(id).max(500).nullable().default(null),
   })
   .strict();

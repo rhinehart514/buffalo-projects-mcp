@@ -11,19 +11,18 @@ export function usage(): string {
     "Start here, in order:",
     "  1. buffalo login    sign in through the browser, once per machine",
     "  2. buffalo check    no account needed: this folder's stage, site health, what shipped, one next step",
-    "  3. buffalo setup    in a project's folder: link it, write .buffalo/context.md (the brief your agents read) and add the Claude Code hooks",
+    "  3. buffalo setup    in a project's folder: link it, write .buffalo/context.md (the project's notes and what moves its Stage next, for your agents) and add the Claude Code hooks",
     "",
     "Every command:",
     "  buffalo check [path] [--url <url>] [--days <n>] [--markdown] [--json]   (no account: stage, site health, what shipped, one next step)",
     "  buffalo check --all [dir] [--days <n>] [--json]   (every project under dir, one row each)",
-    "  buffalo setup [--project <id>] [--global] [--git] [--json]   (link this folder, write the brief, add the hooks; the project comes from --project, .buffalo/state.json or this repo's origin)",
-    '  buffalo work [--watch] [--dry-run] [--agent "<cmd {prompt}>"] [--roots a,b]   (do the work handed to you on the record, with Claude Code here)',
+    "  buffalo setup [--project <id>] [--global] [--git] [--json]   (link this folder, write .buffalo/context.md, add the hooks; the project comes from --project, .buffalo/state.json or this repo's origin)",
     "  buffalo login [--json]",
     "  buffalo auth [--json]",
     "  buffalo config [get <key> | set <key> <value>] [--json]",
     "",
     "On the project record (the project is --project <id>, else the folder's link from buffalo setup):",
-    "  buffalo brief [--path .buffalo/context.md] [--dry-run] [--quiet] [--json]   (the brief, as a file every agent here reads)",
+    "  buffalo brief [--path .buffalo/context.md] [--dry-run] [--quiet] [--json]   (the project's notes and what moves its Stage next, as a file every agent here reads)",
     "  buffalo log <what happened> [--note <text>] [--json]   (a note on the project's timeline)",
     "  buffalo recall <query> [--limit <n>] [--json]          (search the project's timeline)",
     "  buffalo context [--limit <n>] [--json]                 (your projects, with their ids, and this one's recent timeline, as agent memory)",
@@ -106,7 +105,7 @@ export function notConnectedError(baseUrl?: string): CliActionError {
 /** What to do next, by what kind of failure it was. */
 const NEXT_AFTER: Readonly<Record<HostedFailureKind, string>> = {
   unauthorized:
-    "Your login works, but this act isn't yours to do here (a person's call, or a boundary on the project). Ask the project's owner.",
+    "Your login works, but this act isn't yours to do here. Ask the project's owner.",
   not_found:
     "Check the project id: `buffalo context` lists your projects with their ids.",
   invalid: "Fix what the server named and run the command again.",

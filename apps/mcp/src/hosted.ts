@@ -1,7 +1,9 @@
 import {
   createAuthenticatedFetch,
+  hostedRequestError,
   httpTimeoutMs,
 } from "@buffalo/project-client";
+import { z } from "zod";
 
 import { resolveBaseUrl, resolveToken } from "./context.js";
 
@@ -31,3 +33,38 @@ export async function hostedFetch(
       httpTimeoutMs(process.env["BUFFALO_HTTP_TIMEOUT_MS"]),
   })(path, init);
 }
+
+export const jsonSchema = z.json();
+export type Json = z.infer<typeof jsonSchema>;
+
+/** One call to the hosted record: JSON in, JSON out, failures named. */
+export async function call(
+  path: string,
+  action: string,
+  init: { method?: string; body?: string } = {},
+): Promise<Json> {
+  const request: RequestInit = {};
+  if (init.method) {
+    request.method = init.method;
+  }
+  if (init.body) {
+    request.headers = { "content-type": "application/json" };
+    request.body = init.body;
+  }
+  const response = await hostedFetch(path, request);
+  if (!response.ok) {
+    const detail = await response.text().catch(() => "");
+    throw hostedRequestError(response, action, detail || undefined);
+  }
+  return jsonSchema.parse(await response.json());
+}
+
+/** A project id, described so an agent knows where to get one. */
+export const projectIdInputSchema = z
+  .string()
+  .min(1)
+  .max(128)
+  .regex(/^[A-Za-z0-9_-]+$/u)
+  .describe(
+    "The project's id: projects[].project.id from buffalo.project called without one.",
+  );
