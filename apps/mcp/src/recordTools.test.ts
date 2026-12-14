@@ -275,6 +275,46 @@ describe("project record tools", () => {
   });
 });
 
+describe("buffalo.project measures", () => {
+  it("carry the project's measures through, and say they are read from sources", async () => {
+    vi.stubEnv("BUFFALO_TOKEN", "bpk_koda01.secretsecretsecretsecret");
+    vi.stubEnv("BUFFALO_API_URL", "https://buffaloprojects.com");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+        const path = new URL(new Request(input, init).url).pathname;
+        if (path === "/api/projects/p1/brief") {
+          return Response.json({ markdown: "# P1" });
+        }
+        if (path === "/api/projects/p1/changes") {
+          return Response.json({ changes: [], cursor: "c1", more: false });
+        }
+        return Response.json({
+          project: { id: "p1" },
+          measures: {
+            connected: ["repo"],
+            focus: "12 of the last 28 days had progress.",
+            measures: { daysWorked: 12, pace: [null, 1.2] },
+          },
+        });
+      }),
+    );
+    const listed = await withClient((client) => client.listTools());
+    const project = listed.tools.find((t) => t.name === "buffalo.project");
+    expect(project?.description).toContain("record.measures");
+    expect(project?.description).toContain("never typed numbers");
+    const result = await withClient((client) =>
+      client.callTool({
+        name: "buffalo.project",
+        arguments: { projectId: "p1" },
+      }),
+    );
+    const text = JSON.stringify(result.content);
+    expect(text).toContain("12 of the last 28 days had progress.");
+    expect(text).toContain('\\"daysWorked\\": 12');
+  });
+});
+
 describe("a new agent's first calls", () => {
   function connectedWith(fetchMock: ReturnType<typeof vi.fn>) {
     vi.stubEnv("BUFFALO_TOKEN", "bpk_koda01.secretsecretsecretsecret");
