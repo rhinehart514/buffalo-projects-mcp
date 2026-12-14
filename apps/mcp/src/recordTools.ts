@@ -36,6 +36,9 @@ const changesReadSchema = z.object({
 /** The brief route's answer: only the Markdown rides along to the agent. */
 const briefReadSchema = z.looseObject({ markdown: z.string() });
 
+/** The agent help route's answer; only `agentHelp` rides along. */
+const agentHelpReadSchema = z.object({ agentHelp: z.json() });
+
 interface RecordTool<Schema extends z.ZodObject<z.ZodRawShape>> {
   readonly name: string;
   readonly title: string;
@@ -104,7 +107,7 @@ export function registerRecordTools(server: McpServer): void {
     name: "buffalo.project",
     title: "Read your projects, or one project",
     readOnly: true,
-    description: `Start here. Without projectId: every project you can reach, each with its Stage and failing checks; projects[].project.id is the projectId every other tool takes, and next says what to call after it. With projectId: the project's owners' notes (brief, Markdown), its record (state, sources, latest events, people), what moves its Stage next (only evidence a source shows: a linked repo's commits, a passing site check or deploy, a user count, a live payment), and changesCursor. Pass since (the changesCursor from your last read) to also get changes: everything recorded after it, oldest first, each with when, its kind, who did it, a summary, its data and its source. Changes from the last minute can come again with the same id: skip ids you already handled. ${RECORD_RULE}`,
+    description: `Start here. Without projectId: every project you can reach, each with its Stage and failing checks; projects[].project.id is the projectId every other tool takes, and next says what to call after it. With projectId: the project's owners' notes (brief, Markdown), its record (state, sources, latest events, people), what moves its Stage next (only evidence a source shows: a linked repo's commits, a passing site check or deploy, a user count, a live payment), agentHelp (of the commits its repos recorded in the last 12 weeks, the share an AI agent co-wrote per Co-Authored-By trailers: weekly commits, agentCommits and share, oldest week first, plus overall and which agents; share is null in a week with no commits), and changesCursor. Pass since (the changesCursor from your last read) to also get changes: everything recorded after it, oldest first, each with when, its kind, who did it, a summary, its data and its source. Changes from the last minute can come again with the same id: skip ids you already handled. ${RECORD_RULE}`,
     schema: z
       .object({
         projectId: projectIdInputSchema.optional(),
@@ -116,7 +119,7 @@ export function registerRecordTools(server: McpServer): void {
         return withNext(await call("/api/projects", "read your projects"));
       }
       const changesPath = `/api/projects/${projectId}/changes${since ? `?since=${encodeURIComponent(since)}` : ""}`;
-      const [brief, record, changes] = await Promise.all([
+      const [brief, record, changes, agentHelp] = await Promise.all([
         call(`/api/projects/${projectId}/brief`, "read the brief").then(
           (raw) => briefReadSchema.parse(raw).markdown,
         ),
@@ -130,11 +133,17 @@ export function registerRecordTools(server: McpServer): void {
               (raw) => changesReadSchema.safeParse(raw).data ?? null,
               () => null,
             ),
+        // A reading, not the record: a missed one is null, never a failed read.
+        call(`/api/projects/${projectId}/agent-help`, "read agent help").then(
+          (raw) => agentHelpReadSchema.safeParse(raw).data?.agentHelp ?? null,
+          () => null,
+        ),
       ]);
       const read = {
         brief,
         changesCursor: changes?.cursor ?? null,
         record,
+        agentHelp,
       };
       return since && changes
         ? { ...read, changes: changes.changes, moreChanges: changes.more }

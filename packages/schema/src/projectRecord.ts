@@ -415,6 +415,30 @@ export const orderDataSchema = z
   })
   .strict();
 
+/**
+ * The AI agents a commit names in a Co-Authored-By trailer, by family; never
+ * a person's name or address.
+ */
+export const commitAgentSchema = z.enum([
+  "Aider",
+  "Amp",
+  "ChatGPT",
+  "Claude",
+  "Cline",
+  "Codex",
+  "Copilot",
+  "Cursor",
+  "Devin",
+  "Gemini",
+  "Jules",
+  "OpenHands",
+  "Windsurf",
+]);
+export type CommitAgent = z.infer<typeof commitAgentSchema>;
+export const commitDataSchema = z
+  .object({ agents: z.array(commitAgentSchema).min(1).max(5) })
+  .strict();
+
 /** Any kind's data that carries a name: the key a newer event supersedes by. */
 export const namedDataSchema = z.looseObject({ name: z.string() });
 
@@ -435,6 +459,7 @@ export const EVENT_DATA_SCHEMAS: Partial<Record<EventKind, z.ZodType>> = {
   reading: readingDataSchema,
   focus: focusDataSchema,
   order: orderDataSchema,
+  commit: commitDataSchema.optional(),
   deploy: shipDataSchema.optional(),
   release: shipDataSchema.optional(),
   submission: submissionDataSchema,
