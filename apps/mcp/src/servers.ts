@@ -6,9 +6,9 @@ export {
   type HostedRequestContext,
   withHostedRequestContext,
 } from "./context.js";
-export { RECORD_TOOL_NAMES } from "./recordTools.js";
+export { RECORD_TOOL_NAMES, registerRecordTools } from "./recordTools.js";
 
-const RECORD_INSTRUCTIONS = [
+export const RECORD_INSTRUCTIONS = [
   "Buffalo Projects: your person's projects, kept true from evidence (commits, deploys, site checks, payments), and what is open to them in Western New York.",
   "",
   "First calls, in order:",
