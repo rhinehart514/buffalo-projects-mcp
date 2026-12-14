@@ -11,6 +11,7 @@ import { resolveBaseUrl } from "./context.js";
 import { content } from "./format.js";
 import { registerFundingTools } from "./fundingTools.js";
 import { call, jsonSchema, projectIdInputSchema, type Json } from "./hosted.js";
+import { registerTeamTools } from "./teamTools.js";
 
 /**
  * The project record for agents: four tools over one shared record, plus
@@ -206,4 +207,5 @@ export function registerRecordTools(server: McpServer): void {
       }),
   });
   registerFundingTools(server);
+  registerTeamTools(server);
 }

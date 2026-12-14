@@ -530,7 +530,9 @@ export type RecordEvent = z.infer<typeof recordEventSchema>;
 
 /**
  * What an agent key may do. Publishing and membership are never scopes.
- * "loops" is stored on keys minted before 12/12 and grants nothing.
+ * "loops" is stored on keys minted before 12/12 and grants nothing. "team"
+ * (12/14) reads the holder's teams' tables and writes their value columns;
+ * it never creates a team or changes who is on one.
  */
 export const agentScopeSchema = z.enum([
   "read",
@@ -538,6 +540,7 @@ export const agentScopeSchema = z.enum([
   "loops",
   "sources",
   "manage",
+  "team",
 ]);
 export type AgentScope = z.infer<typeof agentScopeSchema>;
 
