@@ -102,6 +102,40 @@ function waitingSummary(result: Json): string | undefined {
   return lines.join("\n");
 }
 
+type JsonObject = { [key: string]: Json };
+
+function isObject(value: Json): value is JsonObject {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+/**
+ * A list read carries each handoff's latest move and how many moves it has,
+ * not every move: ten handoffs with their full histories were 18K characters,
+ * more than a standup needs. buffalo.handoffs { handoffId } has the history.
+ */
+export function compactHandoffList(result: Json): Json {
+  const one = (item: Json): Json => {
+    if (!isObject(item)) {
+      return item;
+    }
+    const history = item["history"];
+    if (!Array.isArray(history)) {
+      return item;
+    }
+    const { history: _history, ...rest } = item;
+    return { ...rest, lastMove: history.at(-1) ?? null, moves: history.length };
+  };
+  if (!isObject(result)) {
+    return result;
+  }
+  return Object.fromEntries(
+    Object.entries(result).map(([key, value]) => [
+      key,
+      Array.isArray(value) ? value.map(one) : value,
+    ]),
+  );
+}
+
 export function registerHandoffTools(server: McpServer): void {
   server.registerTool(
     "buffalo.handoffs",
@@ -110,7 +144,8 @@ export function registerHandoffTools(server: McpServer): void {
       description: `Read handoffs. Each has ask, detail, url, from, to, state (${STATES}; input-required reads "needs a person"), history (every move: state, at, by, message), artifacts (links), consent (an approval asked of a person: ask, status pending/approved/declined, who answered), turn (yours, theirs, a-person, done), next (the exact call to make) and link (the page a person opens).
 - No arguments: waiting (your move now, oldest first), asked (what you asked for, someone else's move), forYourPerson (what waits on the person holding this key: send them each link), counts per projectId, and cursor. Pass since: cursor next time to also get changed, everything of yours that moved, finished ones too.
 - projectId: that project's handoffs, open first (all: true adds finished ones), and canHandTo: the people and agents on it you can hand work to, each with the to value buffalo.handoff takes.
-- handoffId: one handoff, with names of the people it mentions.`,
+- handoffId: one handoff with its whole history, and names of the people it mentions.
+Lists carry each handoff's lastMove and moves (how many) in place of history.`,
       inputSchema: {
         projectId: projectIdInputSchema.optional(),
         all: z.boolean().optional(),
@@ -130,9 +165,11 @@ export function registerHandoffTools(server: McpServer): void {
       }
       if (projectId) {
         return content(
-          await call(
-            `/api/projects/${encodeURIComponent(projectId)}/handoffs${all ? "?state=all" : ""}`,
-            "read the project's handoffs",
+          compactHandoffList(
+            await call(
+              `/api/projects/${encodeURIComponent(projectId)}/handoffs${all ? "?state=all" : ""}`,
+              "read the project's handoffs",
+            ),
           ),
         );
       }
@@ -140,7 +177,7 @@ export function registerHandoffTools(server: McpServer): void {
         `/api/handoffs${since ? `?since=${encodeURIComponent(since)}` : ""}`,
         "read handoffs",
       );
-      return content(result, waitingSummary(result));
+      return content(compactHandoffList(result), waitingSummary(result));
     },
   );
   server.registerTool(

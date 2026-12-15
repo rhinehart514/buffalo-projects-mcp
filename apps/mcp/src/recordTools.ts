@@ -113,7 +113,19 @@ const connectLinksSchema = z.looseObject({
   connectLinks: z.record(z.string(), z.string()),
 });
 
-export function registerRecordTools(server: McpServer): void {
+export interface RecordToolOptions {
+  /**
+   * Whether the caller may change a project's name and line (the manage
+   * scope). Sign-in and new agent keys don't grant it, so buffalo.update is
+   * listed only to a caller it can work for, never as a dead end.
+   */
+  readonly canManage?: boolean;
+}
+
+export function registerRecordTools(
+  server: McpServer,
+  options: RecordToolOptions = {},
+): void {
   register(server, {
     name: "buffalo.project",
     title: "Read your projects, or one project",
@@ -260,6 +272,17 @@ export function registerRecordTools(server: McpServer): void {
       );
     },
   });
+  if (options.canManage !== false) {
+    registerUpdateTool(server);
+  }
+  registerStartTool(server);
+  registerFundingTools(server);
+  registerHandoffTools(server);
+  registerTeamTools(server);
+  registerWeekTools(server);
+}
+
+function registerUpdateTool(server: McpServer): void {
   register(server, {
     name: "buffalo.update",
     title: "Rename a project",
@@ -279,9 +302,4 @@ export function registerRecordTools(server: McpServer): void {
         body: JSON.stringify(patch),
       }),
   });
-  registerStartTool(server);
-  registerFundingTools(server);
-  registerHandoffTools(server);
-  registerTeamTools(server);
-  registerWeekTools(server);
 }

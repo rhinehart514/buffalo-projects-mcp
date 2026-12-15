@@ -5,7 +5,11 @@ export {
 export { RECORD_TOOL_NAMES, registerRecordTools } from "./recordTools.js";
 export { TEAM_TOOL_NAMES } from "./teamTools.js";
 export { FUNDING_TOOL_NAMES } from "./fundingTools.js";
-export { HANDOFF_PROMPT_NAME, HANDOFF_TOOL_NAMES } from "./handoffTools.js";
+export {
+  compactHandoffList,
+  HANDOFF_PROMPT_NAME,
+  HANDOFF_TOOL_NAMES,
+} from "./handoffTools.js";
 export type { Json } from "./hosted.js";
 export { WEEK_TOOL_NAMES } from "./weekTools.js";
 
