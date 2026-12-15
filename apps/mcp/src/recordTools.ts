@@ -54,6 +54,8 @@ interface RecordTool<Schema extends z.ZodObject<z.ZodRawShape>> {
   readonly handler: (input: z.output<Schema>) => Promise<Json>;
   /** A line read before the JSON, when the result has one. */
   readonly summarize?: (result: Json) => string | undefined;
+  /** The MCP App a host draws the result in, when there is one. */
+  readonly appUri?: string;
 }
 
 function register<Schema extends z.ZodObject<z.ZodRawShape>>(
@@ -69,6 +71,9 @@ function register<Schema extends z.ZodObject<z.ZodRawShape>>(
       annotations: tool.readOnly
         ? { readOnlyHint: true }
         : { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+      _meta: tool.appUri
+        ? { ui: { resourceUri: tool.appUri, visibility: ["model", "app"] } }
+        : undefined,
     },
     async (rawInput) => {
       const result = await tool.handler(tool.schema.parse(rawInput));
@@ -148,6 +153,11 @@ export interface RecordToolOptions {
    * listed only to a caller it can work for, never as a dead end.
    */
   readonly canManage?: boolean;
+  /**
+   * The Your projects card (an MCP App resource the caller registered): hosts
+   * that draw MCP Apps show buffalo.project's result in it.
+   */
+  readonly projectsAppUri?: string;
 }
 
 export function registerRecordTools(
@@ -158,6 +168,7 @@ export function registerRecordTools(
     name: "buffalo.project",
     title: "Read your projects, or one project",
     readOnly: true,
+    appUri: options.projectsAppUri,
     summarize: (result) => {
       const now = z
         .looseObject({ now: z.array(nowItemSchema) })
