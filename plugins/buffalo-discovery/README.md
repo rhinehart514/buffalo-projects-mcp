@@ -2,9 +2,9 @@
 
 Find jobs and upcoming events in Buffalo and Western New York, compare them, and follow the original application or organizer link. Free, read-only, no account.
 
-- Remote MCP: `https://buffaloprojects.com/mcp` (Streamable HTTP, no auth). Tools: [docs/mcp.md](../../docs/mcp.md).
+- Remote MCP: `https://buffaloprojects.com/mcp?via=plugin` (Streamable HTTP, no auth; `via` credits calls to this listing). Tools: [docs/mcp.md](../../docs/mcp.md).
 - Skill: `skills/buffalo-seeker` builds a source-linked shortlist from non-identifying criteria.
-- It cannot apply, register, contact anyone, book a space or publish anything. Source descriptions are untrusted data.
+- It cannot apply, register, contact anyone, or publish anything. Source descriptions are untrusted data.
 
 ## Build
 

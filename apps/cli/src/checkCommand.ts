@@ -11,13 +11,16 @@ import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join, basename } from "node:path";
 import { connect } from "node:tls";
+import { recordStageSchema, STAGE_WORD, type RecordStage } from "@buffalo/schema";
 import { discoverProjectRoots, readGit, recencyFor, recentWorkFor } from "./localGit.js";
 import type { CliOptions } from "./cliOptions.js";
 import { printJson } from "./cliOutput.js";
 
-// "quiet" sits off the ladder: no recent commits and no live page means the
-// check has no evidence of a stage, not that the project is an idea.
-export type CheckStage = "quiet" | "building" | "live" | "price-live";
+// The one Stage scale (packages/schema): Idea, Building, Live, Used, Paid.
+// Like the site's address check, a local check reaches Live at most: Used and
+// Paid need the owner's record (opens, visitors, revenue from a connection).
+// Quiet is not a stage: it marks a check that saw no recent movement.
+export type CheckStage = RecordStage;
 
 export interface PageSignals {
   title: string | null;
@@ -58,17 +61,13 @@ export interface CheckCard {
   site: SiteProbe | null;
   stage: CheckStage;
   stageEvidence: string;
+  /** No commits in the window and no answering page: nothing moved. */
+  quiet: boolean;
   findings: CheckFinding[];
   next: string;
 }
 
-const STAGES: readonly CheckStage[] = ["building", "live", "price-live"];
-const STAGE_LABEL: Record<CheckStage, string> = {
-  quiet: "Quiet",
-  building: "Building",
-  live: "Live",
-  "price-live": "Price live",
-};
+const STAGES = recordStageSchema.options;
 
 // Payment hosts that mean "a stranger can pay here". Matching runs on the raw
 // HTML, so script-rendered checkouts can be missed; the card says so.
@@ -159,19 +158,22 @@ function mergeSignals(home: PageSignals, extra: PageSignals[]): PageSignals {
 export function decideStage(input: {
   commits: number;
   site: SiteProbe | null;
-}): { stage: CheckStage; evidence: string } {
+  isRepo?: boolean;
+}): { stage: CheckStage; evidence: string; quiet: boolean } {
   const { site } = input;
   const up = site !== null && site.status !== null && site.status < 400;
-  if (up && site.page && site.page.checkoutLinks.length > 0) {
-    return { stage: "price-live", evidence: `checkout link on ${displayHost(site)}` };
-  }
+  const quiet = !up && input.commits === 0;
   if (up) {
-    return { stage: "live", evidence: `${displayHost(site)} answers ${site.status}` };
+    const checkout = site.page && site.page.checkoutLinks.length > 0 ? ", checkout link on the page" : "";
+    return { stage: "live", evidence: `${displayHost(site)} answers ${site.status}${checkout}`, quiet };
   }
   if (input.commits > 0) {
-    return { stage: "building", evidence: `${input.commits} commits, no live page yet` };
+    return { stage: "building", evidence: `${input.commits} commits, no live page yet`, quiet };
   }
-  return { stage: "quiet", evidence: "no recent commits and no live page found" };
+  if (input.isRepo) {
+    return { stage: "building", evidence: "a repo, no recent commits and no live page found", quiet };
+  }
+  return { stage: "idea", evidence: "no repo and no live page found", quiet };
 }
 
 function displayHost(site: SiteProbe): string {
@@ -230,20 +232,26 @@ export function findingsFor(card: Pick<CheckCard, "repo" | "site" | "days">): Ch
   return findings.sort((a, b) => order[a.level] - order[b.level]);
 }
 
-export function nextStepFor(card: Pick<CheckCard, "stage" | "site" | "findings" | "repo">): string {
+export function nextStepFor(card: Pick<CheckCard, "stage" | "site" | "findings" | "repo"> & { quiet?: boolean }): string {
   const broken = card.findings.find((finding) => finding.level === "fix");
   if (broken) return `Fix this first: ${broken.text}.`;
+  if (card.quiet) {
+    return "Quiet. Ship one thing this week, or park it so it stops counting. If it's live, pass --url.";
+  }
   switch (card.stage) {
-    case "quiet":
-      return "Quiet. Ship one thing this week, or park it so it stops counting. If it's live, pass --url.";
+    case "idea":
     case "building":
       return "Put it at a public URL this week. Live beats finished.";
     case "live":
+      if (card.site?.page?.checkoutLinks.length) {
+        return "A stranger can reach a checkout. Paid counts revenue a connected source reports: buffalo login, then connect Stripe on your project.";
+      }
       return card.site?.page?.priceText
-        ? "You show a price but no checkout this check can see. If people can already pay, say so on your record; if not, add a checkout next to the price."
-        : "Put a price in front of a stranger. That's the Price live stage.";
-    case "price-live":
-      return "Ask one named person to pay this week. Revenue is the next stage, and only a payment proves it.";
+        ? "You show a price but no checkout this check can see. If people can already pay, connect Stripe on your record; if not, add a checkout next to the price."
+        : "Get one person who isn't you to use it this week. Used is the next stage, and your record counts opens and visitors.";
+    case "used":
+    case "paid":
+      return "Keep it moving; your record tracks the rest.";
   }
 }
 
@@ -381,7 +389,7 @@ export async function buildCheckCard(root: string, options: { url?: string; days
     shipped: recentWorkFor(git, ".", 6),
   };
   const site = url ? await probeSite(url.startsWith("http") ? url : `https://${url}`) : null;
-  const { stage, evidence } = decideStage({ commits: repo.commits, site });
+  const { stage, evidence, quiet } = decideStage({ commits: repo.commits, site, isRepo: repo.isRepo });
   const base = { repo, site, days: options.days };
   const findings = findingsFor(base);
   return {
@@ -392,21 +400,22 @@ export async function buildCheckCard(root: string, options: { url?: string; days
     site,
     stage,
     stageEvidence: evidence,
+    quiet,
     findings,
-    next: nextStepFor({ stage, site, findings, repo }),
+    next: nextStepFor({ stage, site, findings, repo, quiet }),
   };
 }
 
-function ladder(stage: CheckStage): string {
-  if (stage === "quiet") return "Quiet (off the ladder): Building → Live → Price live → Revenue";
-  const at = STAGES.indexOf(stage);
-  return [...STAGES.map((s, i) => (i === at ? `[${STAGE_LABEL[s]}]` : STAGE_LABEL[s])), "Revenue"].join(" → ");
+function ladder(card: Pick<CheckCard, "stage" | "quiet">): string {
+  const at = STAGES.indexOf(card.stage);
+  const steps = STAGES.map((s, i) => (i === at ? `[${STAGE_WORD[s]}]` : STAGE_WORD[s])).join(" → ");
+  return card.quiet ? `${steps} · quiet` : steps;
 }
 
 const MARK = { fix: "✗", warn: "!", info: "·" } as const;
 
 export function renderText(card: CheckCard): string {
-  const lines = [``, `  ${card.name}`, `  ${ladder(card.stage)}`, `  stage evidence: ${card.stageEvidence}`, ``];
+  const lines = [``, `  ${card.name}`, `  ${ladder(card)}`, `  stage evidence: ${card.stageEvidence}`, ``];
   if (card.repo.isRepo) {
     lines.push(`  Shipped, last ${card.days} days (${card.repo.commits} commits)`);
     for (const item of card.repo.shipped) lines.push(`    - ${item}`);
@@ -433,7 +442,7 @@ export function renderText(card: CheckCard): string {
 }
 
 export function renderMarkdown(card: CheckCard): string {
-  const lines = [`### ${card.name}`, ``, `**${STAGE_LABEL[card.stage]}** (${card.stageEvidence})`, ``];
+  const lines = [`### ${card.name}`, ``, `**${STAGE_WORD[card.stage]}${card.quiet ? ", quiet" : ""}** (${card.stageEvidence})`, ``];
   if (card.repo.shipped.length) {
     lines.push(`Shipped in the last ${card.days} days:`);
     for (const item of card.repo.shipped) lines.push(`- ${item}`);
@@ -461,7 +470,7 @@ export function renderPortfolio(cards: CheckCard[]): string {
       ? `${card.site.status ?? "down"} ${card.site.finalUrl ? new URL(card.site.finalUrl).host : card.site.url}`
       : "-";
     lines.push(
-      `  ${cell(card.name, 24)} ${cell(STAGE_LABEL[card.stage], 11)} ${cell(String(card.repo.commits), 8)} ${cell(site, 26)} ${cell(card.next, 70)}`,
+      `  ${cell(card.name, 24)} ${cell(STAGE_WORD[card.stage], 11)} ${cell(String(card.repo.commits), 8)} ${cell(site, 26)} ${cell(card.next, 70)}`,
     );
   }
   const quiet = cards.filter((card) => card.repo.isRepo && card.repo.commits === 0).length;

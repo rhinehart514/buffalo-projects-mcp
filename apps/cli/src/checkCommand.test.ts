@@ -1,3 +1,4 @@
+import { recordStageSchema } from "@buffalo/schema";
 import { describe, expect, it } from "vitest";
 import {
   analyzeHtml,
@@ -84,22 +85,29 @@ describe("real checkout shapes", () => {
 });
 
 describe("decideStage", () => {
-  it("needs a checkout link for Price live, not just a price", () => {
-    const priced = site({ page: { ...site().page!, priceText: "$19" } });
-    expect(decideStage({ commits: 3, site: priced }).stage).toBe("live");
+  it("uses the record's one Stage scale and stops at Live, as the address check does", () => {
     const checkout = site({
       page: { ...site().page!, checkoutLinks: ["https://buy.stripe.com/x"] },
     });
-    expect(decideStage({ commits: 0, site: checkout }).stage).toBe(
-      "price-live",
-    );
+    const decided = decideStage({ commits: 0, site: checkout });
+    expect(decided.stage).toBe("live");
+    expect(decided.evidence).toContain("checkout link");
+    expect(recordStageSchema.options).toContain(decided.stage);
   });
 
-  it("falls back to building or quiet when the site is down or missing", () => {
-    expect(decideStage({ commits: 2, site: site({ status: 503 }) }).stage).toBe(
-      "building",
-    );
-    expect(decideStage({ commits: 0, site: null }).stage).toBe("quiet");
+  it("falls back to building or idea when the site is down or missing, and marks quiet", () => {
+    expect(decideStage({ commits: 2, site: site({ status: 503 }) })).toMatchObject({
+      stage: "building",
+      quiet: false,
+    });
+    expect(decideStage({ commits: 0, site: null, isRepo: true })).toMatchObject({
+      stage: "building",
+      quiet: true,
+    });
+    expect(decideStage({ commits: 0, site: null })).toMatchObject({
+      stage: "idea",
+      quiet: true,
+    });
   });
 });
 
@@ -174,6 +182,7 @@ describe("dedupeCheckouts", () => {
     site: null,
     stage: "building",
     stageEvidence: "",
+    quiet: false,
     findings: [],
     next: "",
   });

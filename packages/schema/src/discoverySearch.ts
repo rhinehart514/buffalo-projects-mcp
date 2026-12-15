@@ -61,6 +61,20 @@ export const SOURCE_TIERS = [
 
 export const WORK_MODES = ["onsite", "hybrid", "remote", "unknown"] as const;
 
+/** How a posting says the job is held, as the full-time and part-time pages read it. */
+export const EMPLOYMENT_TYPES = [
+  "full_time",
+  "part_time",
+  "temporary",
+  "seasonal",
+  "contract",
+  "internship",
+  "fellowship",
+  "per_diem",
+  "civil_service",
+  "unknown",
+] as const;
+
 export const COMPENSATION_PERIODS = [
   "hour",
   "day",
@@ -136,6 +150,12 @@ export const searchJobsMcpInputSchema = z
       .enum(WORK_MODES)
       .optional()
       .describe("Only onsite, hybrid, or remote openings."),
+    employmentType: z
+      .enum(EMPLOYMENT_TYPES)
+      .optional()
+      .describe(
+        'Only openings with this employment type (each job\'s employmentType), as buffaloprojects.com/jobs/full-time and /jobs/part-time list them: "full_time", "part_time", "per_diem", and others.',
+      ),
     sourceTier: z
       .enum(SOURCE_TIERS)
       .optional()
@@ -345,6 +365,11 @@ export const searchEventsMcpInputSchema = z
       .optional()
       .describe(
         'Any of these topics, the same ones buffaloprojects.com/events/topic/{slug} lists, filed from the event\'s type, host and title. For founders, developers and makers use ["startups", "tech", "maker"]. One call with topics replaces searching word by word.',
+      ),
+    newSince: validDate
+      .optional()
+      .describe(
+        "Only events Buffalo Projects first listed after this time, as buffaloprojects.com/new-this-week lists them. To check for new events, pass coverage.generatedAt from your previous search.",
       ),
     offset: z
       .number()

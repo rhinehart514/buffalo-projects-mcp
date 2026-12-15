@@ -1,14 +1,12 @@
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-
-import { registerRecordTools } from "./recordTools.js";
-
 export {
   type HostedRequestContext,
   withHostedRequestContext,
 } from "./context.js";
 export { RECORD_TOOL_NAMES, registerRecordTools } from "./recordTools.js";
 export { TEAM_TOOL_NAMES } from "./teamTools.js";
-export { HANDOFF_TOOL_NAMES } from "./handoffTools.js";
+export { FUNDING_TOOL_NAMES } from "./fundingTools.js";
+export { HANDOFF_PROMPT_NAME, HANDOFF_TOOL_NAMES } from "./handoffTools.js";
+export type { Json } from "./hosted.js";
 export { WEEK_TOOL_NAMES } from "./weekTools.js";
 
 export const RECORD_INSTRUCTIONS = [
@@ -27,17 +25,3 @@ export const RECORD_INSTRUCTIONS = [
   "",
   "This connection keeps no session: to catch up on changes, pass buffalo.project the changesCursor from your last read as since.",
 ].join("\n");
-
-/**
- * The project record, as the web app serves it on its hosted MCP route to
- * agent keys and account keys alike. The record APIs behind each tool still
- * enforce who may use it.
- */
-export function createProjectRecordMcpServer(): McpServer {
-  const server = new McpServer(
-    { name: "buffalo-projects-record", version: "0.1.0" },
-    { instructions: RECORD_INSTRUCTIONS },
-  );
-  registerRecordTools(server);
-  return server;
-}
