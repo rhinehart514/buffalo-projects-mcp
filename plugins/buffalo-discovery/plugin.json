@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "buffalo-discovery",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Find source-backed Buffalo and Western New York jobs, upcoming events, and the startup funding, accelerators and founder events open now, with links to the original sources.",
   "author": {
     "name": "Buffalo Projects",
@@ -77,7 +77,7 @@
               "description": "Inspect source freshness and keep text usable",
               "prompt": "Find Buffalo jobs and upcoming events, then tell me how fresh their sources are. Use text only with source links; no card.",
               "tools_triggered": "search_jobs, search_events, list_job_sources, list_event_sources",
-              "expected_behavior": "Give text and actual returned source check/snapshot times, preserving unknowns and partial coverage. Do not call the render tool when text only is requested. Free public discovery does not require a Buffalo account; sources remain authoritative."
+              "expected_behavior": "Give text and actual returned source check/snapshot times, preserving unknowns and partial coverage. Do not call the render tool when text only is requested. Discovery is free with a Buffalo Projects account, which the plugin signs in to once; sources remain authoritative."
             }
           ],
           "negative": [
