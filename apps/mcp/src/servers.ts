@@ -13,8 +13,15 @@ export {
 export type { Json } from "./hosted.js";
 export { WEEK_TOOL_NAMES } from "./weekTools.js";
 
+/**
+ * Said first on every server an agent connects to: there is no sandbox, so
+ * an agent that "tries a tool out" writes into a real person's record.
+ */
+export const LIVE_SERVICE =
+  "This is the live Buffalo Projects service, not a test or sandbox, and there is no test mode: what an agent reads is the real record, and every project, record, handoff and report it writes is real, attributed, and seen by the person and their teammates. Never start a project, record an event, hand off work or file a report to try a tool out or check that it works; read instead (buffalo.project, search_jobs) and write only what the person asked for.";
+
 export const RECORD_INSTRUCTIONS = [
-  "Buffalo Projects: your person's projects, kept true from evidence (commits, deploys, site checks, payments), and what is open to them in Western New York.",
+  "Buffalo Projects: your person's own projects and account, kept true from evidence (commits, deploys, site checks, payments), and what is open to them in Western New York.",
   "",
   "First calls, in order:",
   "1. buffalo.project with no projectId: every project you can reach. projects[].project.id is the projectId the other tools take; its next field says what to call after it.",
