@@ -179,3 +179,19 @@ export const teamValueInputSchema = z
   })
   .strict();
 export type TeamValueInput = z.infer<typeof teamValueInputSchema>;
+
+/**
+ * What an agent asks its person to change about a team (12/15): put some of
+ * the person's projects in it, or add a column. Each becomes one approval on
+ * a handoff's page; the change happens only when the person says yes there.
+ */
+export const teamAskSchema = z.discriminatedUnion("kind", [
+  z
+    .object({
+      kind: z.literal("put-in"),
+      projectIds: z.array(id).min(1).max(10),
+    })
+    .strict(),
+  z.object({ kind: z.literal("column"), column: teamColumnInputSchema }).strict(),
+]);
+export type TeamAsk = z.infer<typeof teamAskSchema>;

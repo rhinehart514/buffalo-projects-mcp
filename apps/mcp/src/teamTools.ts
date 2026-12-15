@@ -1,4 +1,9 @@
-import { TEAM_FORMULA_FIELDS, teamCellValueSchema } from "@buffalo/schema";
+import {
+  changesCursorSchema,
+  TEAM_FORMULA_FIELDS,
+  teamCellValueSchema,
+  teamColumnInputSchema,
+} from "@buffalo/schema";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 
@@ -6,12 +11,19 @@ import { content } from "./format.js";
 import { call, jsonSchema, projectIdInputSchema, type Json } from "./hosted.js";
 
 /**
- * A person's Teams (docs/product.md, 12/14): read a team's table and write in
- * its value columns. Needs a key with the team scope (signing in grants it).
- * An agent never starts a team, invites anyone or changes who is on one.
+ * A person's Teams (docs/product.md, 12/14 and 12/15): read a team's table
+ * with what is open and what changed on its projects, write in its value
+ * columns, and ask the person to put projects in it or add a column (each one
+ * approval on a handoff's page). Needs a key with the team scope (signing in
+ * grants it). An agent never starts a team, invites anyone or changes who is
+ * on one, and nothing an agent asks changes until its person says yes.
  */
 
-export const TEAM_TOOL_NAMES = ["buffalo.team", "buffalo.column"] as const;
+export const TEAM_TOOL_NAMES = [
+  "buffalo.team",
+  "buffalo.column",
+  "buffalo.team_ask",
+] as const;
 
 const idSchema = z
   .string()
@@ -43,6 +55,14 @@ const tableSchema = z.looseObject({
       }),
     }),
   ),
+});
+
+/** What the team's catch-up adds to its table. */
+const catchUpSchema = z.object({
+  open: z.json(),
+  changes: z.json(),
+  cursor: z.string(),
+  more: z.boolean(),
 });
 
 function compact(raw: Json): Json {
@@ -81,23 +101,80 @@ export function registerTeamTools(server: McpServer): void {
     "buffalo.team",
     {
       title: "Read your teams, or one team's table",
-      description: `Without teamId: the teams your person is on (teams[].id, name, role). With teamId: the team's table. rows: each project in the team with focus (one plain fact), quiet (14+ days without progress), stage, health (score 0-100 and urgent: at most three facts costing it most, most urgent first), measures (${FIELDS}; read only from evidence its connected sources wrote, never typed), weekDays and weekEvents over twelve weeks (oldest first), and cells: one per column, a formula's computed value, or a value someone wrote with who wrote it (by.kind person or agent, by.name). columns: the team's columns (kind value: written by people and agents; kind formula: computed from the measures). readings: how many projects the team is really working on (1 ÷ Σ share², from days with progress and from raw activity, now and per week) and where its days went (each project's share of days with progress). groupings: saved views; pass grouping to get view.groups, each a list of projectIds in the view's order. For a standup, this and buffalo.handoffs (counts per projectId, what waits on whom) are enough: open one project with buffalo.project only to go deeper. Nothing here measures a person. Needs the team scope.`,
+      description: `Without teamId: the teams your person is on (teams[].id, name, role). With teamId: the team's table. rows: each project in the team with focus (one plain fact), quiet (14+ days without progress), stage, health (score 0-100 and urgent: at most three facts costing it most, most urgent first), measures (${FIELDS}; read only from evidence its connected sources wrote, never typed), weekDays and weekEvents over twelve weeks (oldest first), and cells: one per column, a formula's computed value, or a value someone wrote with who wrote it (by.kind person or agent, by.name). columns: the team's columns (kind value: written by people and agents; kind formula: computed from the measures). readings: how many projects the team is really working on (1 ÷ Σ share², from days with progress and from raw activity, now and per week) and where its days went (each project's share of days with progress). groupings: saved views; pass grouping to get view.groups, each a list of projectIds in the view's order. people: who is on the team; everyone on it works on every project in it (reads its record, records on it, takes handoffs). open: every open handoff on the team's projects (ask, from, to, turn, next, link). cursor: pass it back as since to also get changes, everything recorded on the team's projects after it (oldest first, each with its projectId), so you catch up on the whole team in one call; changes from the last minute can come again, skip ids you have. link: the team's page for your person. An empty team or a missing column: ask your person with buffalo.team_ask. For a standup, this one call is enough: open one project with buffalo.project only to go deeper. Nothing here measures a person. Needs the team scope; a key limited to some projects reads only their rows.`,
       inputSchema: {
         teamId: teamIdSchema.optional(),
         grouping: idSchema
           .describe("A saved view's id: groupings[].id from the table.")
           .optional(),
+        since: changesCursorSchema
+          .describe(
+            "The cursor from your last buffalo.team read of this team: adds changes, everything recorded on its projects after it.",
+          )
+          .optional(),
       },
       annotations: { readOnlyHint: true },
     },
-    async ({ teamId, grouping }) => {
+    async ({ teamId, grouping, since }) => {
       if (!teamId) {
         return content(await call("/api/teams", "read your teams"));
       }
-      const path = `/api/teams/${encodeURIComponent(teamId)}${
-        grouping ? `?grouping=${encodeURIComponent(grouping)}` : ""
-      }`;
-      return content(compact(await call(path, "read the team")));
+      const base = `/api/teams/${encodeURIComponent(teamId)}`;
+      const [table, catchUp] = await Promise.all([
+        call(
+          `${base}${grouping ? `?grouping=${encodeURIComponent(grouping)}` : ""}`,
+          "read the team",
+        ),
+        call(
+          `${base}/changes${since ? `?since=${encodeURIComponent(since)}` : ""}`,
+          "read what changed on the team",
+        ),
+      ]);
+      const read = compact(table);
+      const extra = catchUpSchema.safeParse(catchUp).data;
+      const fields = z.record(z.string(), z.json()).safeParse(read).data;
+      return content(fields && extra ? { ...fields, ...extra } : read);
+    },
+  );
+  server.registerTool(
+    "buffalo.team_ask",
+    {
+      title: "Ask your person to change a team",
+      description:
+        "Ask your person to put some of their projects in a team (kind put-in, projectIds: projects[].project.id they own), or to add a column to it (kind column; a team owner's to approve): value columns take valueType number, text or yes-no, formula columns a formula over the table's measures. Each change is one approval: asked[].link is the page where your person says yes, and nothing changes until they do; then read buffalo.team again. In a team, everyone on it works on the project: they read its record and sources, record on it and take handoffs, so ask only for what your person wants shared. A project already in the team comes back as already. Needs the team scope.",
+      inputSchema: {
+        teamId: teamIdSchema,
+        kind: z.enum(["put-in", "column"]),
+        projectIds: z
+          .array(projectIdInputSchema)
+          .min(1)
+          .max(10)
+          .describe("With kind put-in: the projects to put in, up to 10.")
+          .optional(),
+        column: teamColumnInputSchema
+          .describe(
+            'With kind column: { name, kind: "value", valueType } or { name, kind: "formula", formula }.',
+          )
+          .optional(),
+      },
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: true,
+      },
+    },
+    async ({ teamId, kind, projectIds, column }) => {
+      const body =
+        kind === "put-in"
+          ? { kind, projectIds: projectIds ?? [] }
+          : { kind, column };
+      return content(
+        await call(
+          `/api/teams/${encodeURIComponent(teamId)}/asks`,
+          "ask your person to change the team",
+          { method: "POST", body: JSON.stringify(body) },
+        ),
+      );
     },
   );
   server.registerTool(
