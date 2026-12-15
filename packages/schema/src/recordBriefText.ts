@@ -26,6 +26,7 @@ export const BRIEF_SECTION_WORD: Readonly<Record<BriefSection, string>> = {
   why: "Why it's paused",
   restart: "What would restart it",
   company: "Company facts",
+  heading: "Where it's going",
 };
 
 export const STAGE_WORD: Readonly<Record<RecordStage, string>> = {

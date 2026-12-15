@@ -57,7 +57,7 @@ export function hostedRequestError(
     return new HostedRequestError(
       "unauthorized",
       status,
-      `Buffalo rejected the key (HTTP 401) while trying to ${action}: it is missing, revoked or expired. Sign in again (reconnect from your agent app, or run \`buffalo login\`), or make a new agent key at /app/settings#agents.${suffix}`,
+      `Buffalo rejected the key (HTTP 401) while trying to ${action}: it is missing, revoked or expired. Sign in again (reconnect from your agent app, or run \`buffalo login\`), or make a new agent key at /agents.${suffix}`,
     );
   }
   if (status === 404) {

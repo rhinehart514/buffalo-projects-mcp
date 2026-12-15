@@ -357,7 +357,7 @@ function loginFailed(reason: string, baseUrl: string): CliActionError {
   const host = baseUrl.replace(/\/+$/u, "");
   return new CliActionError({
     error: `Login didn't finish: ${reason}`,
-    next: `Run \`buffalo login\` again and finish signing in within five minutes. No browser on this machine? Make a key at ${host}/app/settings#agents and run \`BUFFALO_TOKEN=bp_... buffalo login\` to store it.`,
+    next: `Run \`buffalo login\` again and finish signing in within five minutes. No browser on this machine? Make a key at ${host}/agents and run \`BUFFALO_TOKEN=bp_... buffalo login\` to store it.`,
     baseUrl: displayUrl(baseUrl),
   });
 }

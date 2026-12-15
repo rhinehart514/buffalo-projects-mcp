@@ -1,0 +1,204 @@
+import { RECORD_LIMITS } from "@buffalo/schema";
+import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { z } from "zod";
+
+import { content } from "./format.js";
+import { call, type Json } from "./hosted.js";
+
+/** The record's own refusal, when it gave one: { error, code }. */
+const refusalSchema = z.object({ error: z.string(), code: z.string() });
+
+/**
+ * A refusal in the record's own words. A taken repo is final, so it never
+ * reads as "conflict, retry" the way a generic 409 does.
+ */
+function refusal(message: string): string {
+  const said = /Server said: (\{.*\})$/su.exec(message)?.[1];
+  const parsed = said
+    ? refusalSchema.safeParse(
+        (() => {
+          try {
+            return JSON.parse(said);
+          } catch {
+            return null;
+          }
+        })(),
+      )
+    : null;
+  if (!parsed?.success) {
+    return message;
+  }
+  return parsed.data.code === "taken"
+    ? `${parsed.data.error}. It is not on any project of your person's, so retrying or reading their projects won't help, and whose it is stays private. Tell your person.`
+    : parsed.data.error;
+}
+
+/**
+ * buffalo.start: bring a person's projects in from their own agent. Each
+ * project is private, owned by the key's own person, and its repo and site
+ * are read before the call returns, so its charts fill the same day.
+ */
+
+/** Projects in one call. Each reads its repo's twelve weeks, so a call stays short. */
+const START_MAX = 10;
+/** No new project is begun after this long, so the call ends inside the server's limit. */
+const START_BUDGET_MS = 20_000;
+/** One start reads a repository's history; it may take longer than a plain call. */
+const START_TIMEOUT_MS = 25_000;
+
+const startItemSchema = z
+  .object({
+    clientId: z
+      .string()
+      .trim()
+      .min(1)
+      .max(RECORD_LIMITS.clientId)
+      .describe(
+        'Your stable id for this project, reused on retry: e.g. "github:owner/name". The same clientId never makes a second project.',
+      ),
+    name: z.string().trim().min(1).max(RECORD_LIMITS.nameLength),
+    line: z
+      .string()
+      .trim()
+      .max(RECORD_LIMITS.lineLength)
+      .optional()
+      .describe(
+        "One line: what it is. Leave it out to use the repo's GitHub description.",
+      ),
+    repo: z
+      .string()
+      .trim()
+      .min(1)
+      .max(500)
+      .optional()
+      .describe("owner/name or a GitHub URL. Its last twelve weeks are read now."),
+    site: z
+      .string()
+      .trim()
+      .min(1)
+      .max(500)
+      .optional()
+      .describe("The project's public site (https://...). Checked now."),
+  })
+  .strict();
+
+const startedSchema = z.looseObject({
+  project: z.looseObject({
+    id: z.string(),
+    name: z.string(),
+    line: z.string().optional(),
+  }),
+  started: z.boolean(),
+  sources: z
+    .array(z.looseObject({ label: z.string(), history: z.string().nullable() }))
+    .default([]),
+});
+
+type Outcome =
+  | {
+      clientId: string;
+      projectId: string;
+      name: string;
+      line: string;
+      started: boolean;
+      sources: Json;
+    }
+  | { clientId: string; error: string };
+
+/** What a source's history means for the person, when it wasn't read now. */
+function historySays(history: string | null): string | null {
+  if (history === "nightly") {
+    return "GitHub asked us to wait; tonight's read fills its twelve weeks. Nothing to do.";
+  }
+  if (history === "unreadable") {
+    return "GitHub doesn't show it publicly (private, renamed or misspelled), so no history is read from it.";
+  }
+  return null;
+}
+
+function nextStep(outcomes: Outcome[], remaining: string[]): string {
+  const done = outcomes.filter((o): o is Extract<Outcome, { projectId: string }> =>
+    "projectId" in o,
+  );
+  const parts: string[] = [];
+  if (remaining.length) {
+    parts.push(
+      `${remaining.length} not reached yet: call buffalo.start again with the same list (clientIds make repeats safe) or only these: ${remaining.join(", ")}.`,
+    );
+  }
+  if (outcomes.some((o) => "error" in o)) {
+    parts.push(
+      "Some weren't started; each error says why. Nothing else to call for those: tell your person.",
+    );
+  }
+  const first = done[0];
+  if (first && !remaining.length) {
+    parts.push(
+      `Done. Tell your person they're at /projects, private to them. To check one: buffalo.project { projectId: "${first.projectId}" } (${first.name}); record.measures holds the charts its sources fill.`,
+    );
+  }
+  return parts.join(" ");
+}
+
+export function registerStartTool(server: McpServer): void {
+  server.registerTool(
+    "buffalo.start",
+    {
+      title: "Start projects",
+      description: `Bring your person's projects into Buffalo Projects: up to ${START_MAX} per call, each with a name, one line, and optionally its GitHub repo and site, attached and read now so its charts (twelve weeks of commits, releases and deploys) fill today. To add their projects: list their repos (gh repo list, or the repos they name), pick the ones they're building, and send them all in one call; no need to call buffalo.project first. Each project is private and owned by your person; nothing becomes public. Idempotent by clientId. A repo already on one of their projects returns that project (started: false); one on anyone else's project is refused. If remaining is not empty, call again. You cannot publish or change a project's ownership or status.`,
+      inputSchema: {
+        projects: z.array(startItemSchema).min(1).max(START_MAX),
+      },
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: true,
+      },
+    },
+    async (rawInput) => {
+      const { projects } = z
+        .object({ projects: z.array(startItemSchema).min(1).max(START_MAX) })
+        .parse(rawInput);
+      const began = Date.now();
+      const outcomes: Outcome[] = [];
+      const remaining: string[] = [];
+      for (const item of projects) {
+        if (Date.now() - began > START_BUDGET_MS) {
+          remaining.push(item.clientId);
+          continue;
+        }
+        try {
+          const raw = await call("/api/projects", "start the project", {
+            method: "POST",
+            body: JSON.stringify(item),
+            timeoutMs: START_TIMEOUT_MS,
+          });
+          const started = startedSchema.parse(raw);
+          outcomes.push({
+            clientId: item.clientId,
+            projectId: started.project.id,
+            name: started.project.name,
+            line: started.project.line ?? "",
+            started: started.started,
+            sources: started.sources.map((source) => ({
+              label: source.label,
+              history: source.history,
+              says: historySays(source.history),
+            })),
+          });
+        } catch (error) {
+          outcomes.push({
+            clientId: item.clientId,
+            error:
+              error instanceof Error ? refusal(error.message) : String(error),
+          });
+        }
+      }
+      return content({
+        results: outcomes,
+        remaining,
+        next: nextStep(outcomes, remaining),
+      });
+    },
+  );
+}

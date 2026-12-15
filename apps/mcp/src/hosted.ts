@@ -13,7 +13,7 @@ export function hostedReadConfig() {
 
   if (!token) {
     throw new Error(
-      `Buffalo Projects needs a key. Connect to ${baseUrl.replace(/\/+$/g, "")}/api/agent/mcp and sign in, or send an agent key from Settings, under Your agents.`,
+      `Buffalo Projects needs a key. Connect to ${baseUrl.replace(/\/+$/g, "")}/api/agent/mcp and sign in, or make an agent key at ${baseUrl.replace(/\/+$/g, "")}/agents.`,
     );
   }
 
@@ -41,7 +41,7 @@ export type Json = z.infer<typeof jsonSchema>;
 export async function call(
   path: string,
   action: string,
-  init: { method?: string; body?: string } = {},
+  init: { method?: string; body?: string; timeoutMs?: number } = {},
 ): Promise<Json> {
   const request: RequestInit = {};
   if (init.method) {
@@ -51,7 +51,11 @@ export async function call(
     request.headers = { "content-type": "application/json" };
     request.body = init.body;
   }
-  const response = await hostedFetch(path, request);
+  const response = await hostedFetch(
+    path,
+    request,
+    init.timeoutMs ? { timeoutMs: init.timeoutMs } : {},
+  );
   if (!response.ok) {
     const detail = await response.text().catch(() => "");
     throw hostedRequestError(response, action, detail || undefined);

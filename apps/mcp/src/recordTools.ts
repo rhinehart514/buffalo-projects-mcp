@@ -2,6 +2,7 @@ import {
   agentEventInputSchema,
   agentEventKindSchema,
   changesCursorSchema,
+  keyConnectorSchema,
   sourceKindSchema,
 } from "@buffalo/schema";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -10,8 +11,11 @@ import { z } from "zod";
 import { resolveBaseUrl } from "./context.js";
 import { content } from "./format.js";
 import { registerFundingTools } from "./fundingTools.js";
+import { registerHandoffTools } from "./handoffTools.js";
 import { call, jsonSchema, projectIdInputSchema, type Json } from "./hosted.js";
+import { registerStartTool } from "./startTool.js";
 import { registerTeamTools } from "./teamTools.js";
+import { registerWeekTools } from "./weekTools.js";
 
 /**
  * The project record for agents: four tools over one shared record, plus
@@ -92,23 +96,29 @@ function withNext(raw: Json): Json {
   const site = resolveBaseUrl().replace(/\/+$/u, "");
   const next = first
     ? `Read a project before working on it: buffalo.project { projectId: "${first.id}" } (${first.name}) returns its record, its owners' notes and what moves its Stage next.`
-    : `No projects reach this key yet. Its person adds one by pasting a repo or site at ${site}/check and continuing with GitHub, or the key was limited to projects that are gone; see ${site}/app/settings#agents. Nothing else here has anything to act on until then; tell your person.`;
+    : `No projects reach this key yet. Start your person's projects with buffalo.start (name, one line, and their repo or site); they can also add one at ${site}/projects. If they have projects, this key was limited to ones that are gone; see ${site}/agents.`;
   return jsonSchema.parse({ ...parsed.data, next });
 }
 
 export const RECORD_TOOL_NAMES = [
   "buffalo.project",
+  "buffalo.start",
   "buffalo.record",
   "buffalo.attach",
+  "buffalo.connect",
   "buffalo.update",
 ] as const;
+
+const connectLinksSchema = z.looseObject({
+  connectLinks: z.record(z.string(), z.string()),
+});
 
 export function registerRecordTools(server: McpServer): void {
   register(server, {
     name: "buffalo.project",
     title: "Read your projects, or one project",
     readOnly: true,
-    description: `Start here. Without projectId: every project you can reach, each with its Stage and failing checks; projects[].project.id is the projectId every other tool takes, and next says what to call after it. With projectId: the project's owners' notes (brief, Markdown), its record (state, sources, latest events, people), its measures over twelve weeks (record.measures: days worked, pace against its usual, quiet stretches, what happened each week, work sessions, when work happens, and one plain fact as focus; read only from evidence its connected sources wrote, never typed numbers; connected is empty when no source is; record.measures.skeleton lists its slots per track (software, made), each filled or empty, the evidence that filled it, and fills: the kinds of source whose evidence would fill it; record.measures.backBurner is true when a person moved it to the back burner (status paused: out of the main table, its sources not read nightly)), its lineage (record.lineage: the project it was forked from and the ones forked from it), what moves its Stage next (only evidence a source shows: a linked repo's commits, a passing site check or deploy, a user count, a live payment), agentHelp (of the commits its repos recorded in the last 12 weeks, the share an AI agent co-wrote per Co-Authored-By trailers: weekly commits, agentCommits and share, oldest week first, plus overall and which agents; share is null in a week with no commits), and changesCursor. Pass since (the changesCursor from your last read) to also get changes: everything recorded after it, oldest first, each with when, its kind, who did it, a summary, its data and its source. Changes from the last minute can come again with the same id: skip ids you already handled. ${RECORD_RULE}`,
+    description: `Start here. Without projectId: every project you can reach, each with its Stage and failing checks; projects[].project.id is the projectId every other tool takes, and next says what to call after it; agents lists your person's agents that share your projects (you: true is you), what each may do and its weekly events, agents.recent what agents recorded lately, and agents.calls the record tools agents called (newest first, each with words, the project, whether it went through, and when) with hours, calls each of the last 24 hours. Only your person adds, changes or switches off an agent. With projectId: the project's owners' notes (brief, Markdown), its record (state, sources, latest events, people), its measures over twelve weeks (record.measures: days worked, pace against its usual, quiet stretches, what happened each week, work sessions, when work happens, and one plain fact as focus; read only from evidence its connected sources wrote, never typed numbers; connected is empty when no source is; record.measures.skeleton lists its slots per track (software, made), each filled or empty, the evidence that filled it, and fills: the kinds of source whose evidence would fill it; record.measures.backBurner is true when a person moved it to the back burner (status paused: out of the main table, its sources not read nightly); record.measures.health is its health score (formula names the version): read urgent first, at most three things costing the score most, in the order quiet, broken, not-connected, slowing, below-the-bar, each a fact with the points it costs and, for not-connected, fills (the kinds of source that would answer it); score 0-100 is the average of the parts its stage expects (shipping, production, usage, revenue; a project made or sold off a screen skips production), each check earned 0-1 on a sliding scale against a bar few projects reach, so 100 is near impossible, and an expected part with no source scores 0; weeks is the score at the end of each of the last 12 weeks; funding counts open programs its confirmed company facts meet, beside the score, never in it. Only what a source read moves it: work, or connect a source with buffalo.connect), its lineage (record.lineage: the project it was forked from and the ones forked from it), what moves its Stage next (only evidence a source shows: a linked repo's commits, a passing site check or deploy, a user count, a live payment), agentHelp (of the commits its repos recorded in the last 12 weeks, the share an AI agent co-wrote per Co-Authored-By trailers: weekly commits, agentCommits and share, oldest week first, plus overall and which agents; share is null in a week with no commits), and changesCursor. Pass since (the changesCursor from your last read) to also get changes: everything recorded after it, oldest first, each with when, its kind, who did it, a summary, its data and its source. Changes from the last minute can come again with the same id: skip ids you already handled. ${RECORD_RULE}`,
     schema: z
       .object({
         projectId: projectIdInputSchema.optional(),
@@ -117,7 +127,15 @@ export function registerRecordTools(server: McpServer): void {
       .strict(),
     handler: async ({ projectId, since }) => {
       if (!projectId) {
-        return withNext(await call("/api/projects", "read your projects"));
+        // Who else works here, read through this key's own reach. A missed
+        // read never blocks the portfolio.
+        const [portfolio, agents] = await Promise.all([
+          call("/api/projects", "read your projects"),
+          call("/api/agents", "read your agents").catch(() => null),
+        ]);
+        const read = withNext(portfolio);
+        const fields = z.record(z.string(), z.json()).safeParse(read);
+        return agents && fields.success ? { ...fields.data, agents } : read;
       }
       const changesPath = `/api/projects/${projectId}/changes${since ? `?since=${encodeURIComponent(since)}` : ""}`;
       const [brief, record, changes, agentHelp] = await Promise.all([
@@ -172,7 +190,7 @@ export function registerRecordTools(server: McpServer): void {
     name: "buffalo.attach",
     title: "Attach a source to a project",
     readOnly: false,
-    description: `Attach a repo, deploy, site, device, store, business, doc or tool to a project. One source belongs to one project; attaching one that another project holds fails. ${RECORD_RULE}`,
+    description: `Attach a repo, deploy, site, device, store, business, doc, tool, channel, package, events or campaign to a project. Read now and every night, with no key: a GitHub repo's last twelve weeks; a site; a channel (a YouTube channel, a Substack, Medium or any RSS or Atom feed, an Apple Podcasts show: each video, post or episode); a package (npm, PyPI or Hugging Face: each version or commit, and downloads); a store (Shopify: each product listed); events (a Luma calendar or Meetup group: each event hosted, and followers or members); a campaign (Kickstarter: backers and pledged). Pass any of these as kind site with its address and it is attached as what it is. Etsy, Eventbrite and Indiegogo refuse automated reads, so they attach unread (history null). History says read, nightly, unreadable or null. One source belongs to one project; attaching one that another project holds fails. ${RECORD_RULE}`,
     schema: z
       .object({
         projectId: projectIdInputSchema,
@@ -184,8 +202,63 @@ export function registerRecordTools(server: McpServer): void {
     handler: ({ projectId, kind, ref, label }) =>
       call(`/api/projects/${projectId}/sources`, "attach the source", {
         method: "POST",
-        body: JSON.stringify({ kind, ref, label }),
+        // A repo or site the record reads itself stands behind its charts,
+        // as when a person adds it on the site.
+        body: JSON.stringify({
+          kind,
+          ref,
+          label,
+          countsPublicly: [
+            "repo",
+            "site",
+            "channel",
+            "package",
+            "events",
+            "campaign",
+            "store",
+          ].includes(kind),
+        }),
+        timeoutMs: 25_000,
       }),
+  });
+  register(server, {
+    name: "buffalo.connect",
+    title: "Connect a source Buffalo Projects reads itself",
+    readOnly: false,
+    description: `Connect Stripe (payments, customers) or Plausible (people reached) to a project so Buffalo Projects reads it every night and charts what the source says. With key: a read-only key you hold for your person (Stripe: a restricted key, rk_live_ or rk_test_, with Read on Charges and Customers, never an sk_ secret key; Plausible: a Stats API key plus site, e.g. example.com). It is checked, stored sealed, never shown again (only its last four characters), and read once right away. Without key: returns connectLink, a page your person opens to paste the key themselves; hand it to them. Numbers you report with buffalo.record are never charted; only what the source itself says is. Needs the sources scope and a project your person owns. ${RECORD_RULE}`,
+    schema: z
+      .object({
+        projectId: projectIdInputSchema,
+        connector: keyConnectorSchema,
+        key: z.string().min(8).max(400).optional(),
+        site: z.string().min(3).max(253).optional(),
+      })
+      .strict(),
+    handler: async ({ projectId, connector, key, site }) => {
+      if (!key) {
+        const read = connectLinksSchema.parse(
+          await call(
+            `/api/projects/${projectId}/connections`,
+            "read the project's sources",
+          ),
+        );
+        return {
+          connected: false,
+          connectLink: read.connectLinks[connector] ?? null,
+          next: "Give your person connectLink. They paste the key there; nothing is read until they do.",
+        };
+      }
+      return call(
+        `/api/projects/${projectId}/connections`,
+        "connect the source",
+        {
+          method: "POST",
+          body: JSON.stringify(
+            site ? { connector, key, site } : { connector, key },
+          ),
+        },
+      );
+    },
   });
   register(server, {
     name: "buffalo.update",
@@ -206,6 +279,9 @@ export function registerRecordTools(server: McpServer): void {
         body: JSON.stringify(patch),
       }),
   });
+  registerStartTool(server);
   registerFundingTools(server);
+  registerHandoffTools(server);
   registerTeamTools(server);
+  registerWeekTools(server);
 }

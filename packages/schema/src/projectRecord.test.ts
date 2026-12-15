@@ -8,9 +8,13 @@ import {
   EVENT_KIND_RULES,
   eventKindSchema,
   isRetiredKind,
+  KEY_CONNECTOR_KIND,
+  keyConnectorSchema,
   recordEventSchema,
   recordProjectSchema,
   RETIRED_BRIEF_OPS,
+  sourceConnectSchema,
+  sourceKindSchema,
 } from "./projectRecord";
 
 const person = { kind: "person", id: "maya" } as const;
@@ -179,5 +183,48 @@ describe("what an agent writes", () => {
   it("leaves decisions to people", () => {
     expect(EVENT_KIND_RULES.decision.writers).toEqual(["person"]);
     expect(agentEventKindSchema.safeParse("decision").success).toBe(false);
+  });
+});
+
+describe("sources read with a key (12/14)", () => {
+  it("adds payments and analytics without dropping a kind", () => {
+    expect(sourceKindSchema.options).toEqual([
+      "repo",
+      "deploy",
+      "site",
+      "device",
+      "store",
+      "business",
+      "doc",
+      "tool",
+      "payments",
+      "analytics",
+      "channel",
+      "package",
+      "events",
+      "campaign",
+    ]);
+  });
+
+  it("maps every connector to a source kind", () => {
+    for (const connector of keyConnectorSchema.options) {
+      expect(sourceKindSchema.options).toContain(KEY_CONNECTOR_KIND[connector]);
+    }
+  });
+
+  it("takes a connector and a key, nothing else", () => {
+    expect(
+      sourceConnectSchema.parse({ connector: "stripe", key: " not-a-real-key " }),
+    ).toEqual({ connector: "stripe", key: "not-a-real-key" });
+    expect(() =>
+      sourceConnectSchema.parse({
+        connector: "stripe",
+        key: "not-a-real-key",
+        value: 12,
+      }),
+    ).toThrow();
+    expect(() =>
+      sourceConnectSchema.parse({ connector: "ga4", key: "not-a-real-key" }),
+    ).toThrow();
   });
 });
