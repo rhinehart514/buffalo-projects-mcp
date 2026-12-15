@@ -186,7 +186,7 @@ export function registerTeamTools(server: McpServer, appUri?: string): void {
     {
       title: "Write a value in a team's column",
       description:
-        "Write one value in one of a team's value columns for one project in the team: a number, text or true/false, matching the column's valueType; null clears it. It shows as yours, with your person's name, and is never charted or read by a formula: write only what you can stand behind. Formula columns compute themselves. Only a signed-in person adds columns, starts a team or changes who is on it. Needs the team scope.",
+        "Write one value in one of a team's value columns for one project in the team: a number, text or true/false, matching the column's valueType; null clears it. It shows as yours, with your person's name, and is never charted or read by a formula: write only what you can stand behind. Formula columns compute themselves. To add a column or put a project in the team, ask your person with buffalo.team_ask; only they start a team or change who is on it. Needs the team scope.",
       inputSchema: {
         teamId: teamIdSchema,
         columnId: idSchema.describe(
