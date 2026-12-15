@@ -155,7 +155,7 @@ export interface RecordToolOptions {
   readonly canManage?: boolean;
   /**
    * The Your projects card (an MCP App resource the caller registered): hosts
-   * that draw MCP Apps show buffalo.project's result in it.
+   * that draw MCP Apps show buffalo.project's and buffalo.team's results in it.
    */
   readonly projectsAppUri?: string;
 }
@@ -338,7 +338,7 @@ export function registerRecordTools(
   registerStartTool(server);
   registerFundingTools(server);
   registerHandoffTools(server);
-  registerTeamTools(server);
+  registerTeamTools(server, options.projectsAppUri);
   registerWeekTools(server);
 }
 

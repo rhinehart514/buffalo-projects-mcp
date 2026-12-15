@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Your projects · Buffalo Projects</title>
+    <title>Your projects and teams · Buffalo Projects</title>
     <style>
       :root {
         /*__BRAND_TOKENS__*/
@@ -175,11 +175,13 @@
       }
       .name {
         display: flex;
+        flex-wrap: wrap;
         align-items: center;
-        gap: 8px;
+        gap: 4px 8px;
         min-width: 0;
       }
       .title {
+        max-width: 100%;
         font-weight: 600;
         overflow: hidden;
         text-overflow: ellipsis;
@@ -289,6 +291,133 @@
         letter-spacing: -0.02em;
         line-height: 1.1;
         font-variant-numeric: tabular-nums;
+      }
+      .item {
+        border-bottom: 1px solid var(--line);
+      }
+      .item > .row {
+        border-bottom: 0;
+      }
+      .side {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+      .score {
+        min-width: 36px;
+        display: grid;
+        justify-items: end;
+        line-height: 1.1;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+      }
+      .score-label {
+        font-size: 11px;
+        font-weight: 500;
+        color: var(--muted);
+      }
+      .waiting {
+        flex: none;
+        font-size: 11px;
+        font-weight: 600;
+        line-height: 1;
+        padding: 4px 7px;
+        border-radius: 999px;
+        color: var(--canvas);
+        background: var(--accent);
+      }
+      .chev {
+        color: var(--muted);
+        font-size: 20px;
+      }
+      .views {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin: 14px 0 10px;
+      }
+      .view {
+        all: unset;
+        cursor: pointer;
+        font-size: 13px;
+        font-weight: 600;
+        min-height: 32px;
+        padding: 0 12px;
+        display: inline-flex;
+        align-items: center;
+        border-radius: 999px;
+        border: 1px solid var(--line);
+      }
+      .view[aria-pressed="true"] {
+        background: var(--ink);
+        color: var(--canvas);
+        border-color: var(--ink);
+      }
+      .view:focus-visible,
+      .cell.editable:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
+      .cells {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        padding: 0 8px 10px;
+      }
+      .cell {
+        all: unset;
+        display: inline-flex;
+        align-items: baseline;
+        gap: 6px;
+        font-size: 12px;
+        padding: 4px 8px;
+        min-height: 20px;
+        border-radius: 6px;
+        background: var(--surface);
+      }
+      .cell.editable {
+        cursor: pointer;
+        box-shadow: inset 0 0 0 1px var(--line);
+      }
+      .cell.editable:hover {
+        box-shadow: inset 0 0 0 1px var(--accent);
+      }
+      .cell-name {
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .cell-edit {
+        display: inline-flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px;
+      }
+      .cell-edit input,
+      .cell-edit select {
+        font: inherit;
+        font-size: 13px;
+        min-height: 32px;
+        padding: 0 8px;
+        border-radius: 6px;
+        border: 1px solid var(--line);
+        background: var(--canvas);
+        color: var(--ink);
+        max-width: 180px;
+      }
+      .save {
+        font: inherit;
+        font-size: 13px;
+        font-weight: 600;
+        min-height: 32px;
+        padding: 0 12px;
+        border-radius: 6px;
+        border: 0;
+        cursor: pointer;
+        background: var(--ink);
+        color: var(--canvas);
+      }
+      .save:disabled {
+        opacity: 0.6;
       }
       .stat .bars {
         display: flex;

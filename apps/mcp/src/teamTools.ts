@@ -96,7 +96,8 @@ function compact(raw: Json): Json {
 
 const FIELDS = Object.keys(TEAM_FORMULA_FIELDS).join(", ");
 
-export function registerTeamTools(server: McpServer): void {
+/** appUri: the card a host draws buffalo.team in, when it draws MCP Apps. */
+export function registerTeamTools(server: McpServer, appUri?: string): void {
   server.registerTool(
     "buffalo.team",
     {
@@ -114,6 +115,9 @@ export function registerTeamTools(server: McpServer): void {
           .optional(),
       },
       annotations: { readOnlyHint: true },
+      _meta: appUri
+        ? { ui: { resourceUri: appUri, visibility: ["model", "app"] } }
+        : undefined,
     },
     async ({ teamId, grouping, since }) => {
       if (!teamId) {
