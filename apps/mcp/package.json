@@ -22,7 +22,7 @@
     "@buffalo/project-client": "workspace:*",
     "@buffalo/schema": "workspace:*",
     "@types/node": "^24.0.0",
-    "esbuild": "^0.25.0",
+    "esbuild": "^0.28.1",
     "typescript": "~5.8.2"
   }
 }
