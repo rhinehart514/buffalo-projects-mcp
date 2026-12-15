@@ -14,7 +14,21 @@ import {
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 
-const SITE = "https://buffaloprojects.com";
+import {
+  JsonText,
+  SITE,
+  lastText,
+  node,
+  plural,
+  shortDate,
+  type Place,
+} from "./card-kit.js";
+import {
+  handoffViews,
+  readHandoffResult,
+  type HandoffArgs,
+  type HandoffRead,
+} from "./handoffs-view.js";
 const STAGES = ["idea", "building", "live", "used"] as const;
 
 const text = z.string().nullish();
@@ -102,7 +116,9 @@ const TeamRowSchema = z.looseObject({
     .looseObject({
       score: z.number().nullish(),
       urgent: z
-        .array(z.looseObject({ fact: z.string(), points: z.number().nullish() }))
+        .array(
+          z.looseObject({ fact: z.string(), points: z.number().nullish() }),
+        )
         .nullish(),
     })
     .nullish(),
@@ -146,32 +162,17 @@ type One = z.infer<typeof OneSchema>;
 type Row = Portfolio["projects"][number];
 type State = z.infer<typeof StateSchema>;
 
-/** The tool's JSON is the last text block; a summary line may come first. */
-function lastText(result: CallToolResult): string {
-  const texts = (result.content ?? []).flatMap((block) =>
-    block.type === "text" ? [block.text] : [],
-  );
-  return texts[texts.length - 1] ?? "";
-}
-
-/** Text that holds JSON, parsed; anything else fails the parse. */
-const JsonText = z.string().transform((value, context) => {
-  try {
-    return JSON.parse(value);
-  } catch {
-    context.addIssue({ code: "custom", message: "Not JSON" });
-    return z.NEVER;
-  }
-});
-
 export type Read =
   | { kind: "list"; data: Portfolio }
   | { kind: "one"; data: One }
   | { kind: "teams"; data: Teams }
-  | { kind: "team"; data: Team };
+  | { kind: "team"; data: Team }
+  | HandoffRead;
 
 export function readResult(result: CallToolResult): Read | null {
   const text = lastText(result);
+  const handoffs = readHandoffResult(text);
+  if (handoffs) return handoffs;
   const one = JsonText.pipe(OneSchema).safeParse(text);
   if (one.success) return { kind: "one", data: one.data };
   const team = JsonText.pipe(TeamSchema).safeParse(text);
@@ -183,8 +184,7 @@ export function readResult(result: CallToolResult): Read | null {
 }
 
 /** The arguments the card passes to this server's own tools. */
-type ToolArgs = {
-  readonly projectId?: string;
+type ToolArgs = HandoffArgs & {
   readonly teamId?: string;
   readonly grouping?: string;
   readonly columnId?: string;
@@ -204,33 +204,13 @@ function cellText(value: string | number | boolean | null | undefined): string {
   return String(value);
 }
 
-function node<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  className = "",
-  content = "",
-): HTMLElementTagNameMap[K] {
-  const element = document.createElement(tag);
-  if (className) element.className = className;
-  if (content) element.textContent = content;
-  return element;
-}
-
-const plural = (n: number, one: string, many = `${one}s`) =>
-  `${n} ${n === 1 ? one : many}`;
-
-function shortDate(iso: string | null | undefined): string | null {
-  if (!iso) return null;
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return null;
-  return date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
-}
-
 const sum = (values: readonly number[] | null | undefined) =>
   (values ?? []).reduce((total, value) => total + value, 0);
 const daysMoved = (values: readonly number[] | null | undefined) =>
   (values ?? []).filter((value) => value > 0).length;
 const isQuiet = (state: State | null | undefined) =>
-  state?.quiet === true || (state?.attention ?? []).some((a) => a.why === "quiet");
+  state?.quiet === true ||
+  (state?.attention ?? []).some((a) => a.why === "quiet");
 /** Rows that show before "Show all". */
 const FIRST_ROWS = 8;
 
@@ -264,7 +244,8 @@ function rowFact(state: State | null | undefined): string {
   }
   if (attention?.title) return attention.title;
   const days = daysMoved(state?.activity);
-  if (days > 0) return `Moved on ${days} of the last ${state?.activity?.length ?? 14} days`;
+  if (days > 0)
+    return `Moved on ${days} of the last ${state?.activity?.length ?? 14} days`;
   const sources = state?.sources?.length ?? 0;
   return sources === 0
     ? "Nothing connected yet"
@@ -272,13 +253,13 @@ function rowFact(state: State | null | undefined): string {
 }
 
 export function startProjectsApp(): App {
-  const app = new App({ name: "Buffalo Projects", version: "1.1.0" });
+  const app = new App({ name: "Buffalo Projects", version: "1.2.0" });
   const root = document.getElementById("root")!;
   const status = document.getElementById("status")!;
   let connected = false;
   let generation = 0;
   /** Where Back goes: each entry redraws a view the person came from. */
-  const trail: { label: string; draw: () => void }[] = [];
+  const trail: Place[] = [];
 
   function message(value: string, error = false): void {
     status.textContent = value;
@@ -360,7 +341,7 @@ export function startProjectsApp(): App {
     name: string,
     args: ToolArgs,
     what: string,
-    from: { label: string; draw: () => void } | null,
+    from: Place | null,
   ): Promise<void> {
     if (!connected) {
       message(`Ask your agent to read ${what}.`, true);
@@ -374,7 +355,10 @@ export function startProjectsApp(): App {
     root.setAttribute("aria-busy", "false");
     const read = result ? readResult(result) : null;
     if (!read) {
-      message(`Couldn't read ${what}. Ask your agent to read it instead.`, true);
+      message(
+        `Couldn't read ${what}. Ask your agent to read it instead.`,
+        true,
+      );
       return;
     }
     message("");
@@ -382,11 +366,25 @@ export function startProjectsApp(): App {
     draw(read);
   }
 
+  const handoffs = handoffViews({
+    app,
+    connected: () => connected,
+    call,
+    open,
+    message,
+    link,
+    header,
+    backButton,
+    show,
+    trail,
+  });
+
   function draw(read: Read): void {
     if (read.kind === "list") renderList(read.data);
     else if (read.kind === "one") renderOne(read.data);
     else if (read.kind === "teams") renderTeams(read.data);
-    else renderTeam(read.data);
+    else if (read.kind === "team") renderTeam(read.data);
+    else handoffs.draw(read);
   }
 
   function renderList(data: Portfolio): void {
@@ -470,7 +468,7 @@ export function startProjectsApp(): App {
     readonly stripLabel: (moved: number, of: number) => string;
     readonly score?: number | null | undefined;
     readonly waiting?: number;
-    readonly from: { label: string; draw: () => void };
+    readonly from: Place;
     readonly extra?: HTMLElement | null;
   }
 
@@ -492,12 +490,19 @@ export function startProjectsApp(): App {
     body.append(node("span", "fact", input.fact));
     const side = node("span", "side");
     side.append(
-      bars(input.strip, input.stripLabel(daysMoved(input.strip), input.strip.length)),
+      bars(
+        input.strip,
+        input.stripLabel(daysMoved(input.strip), input.strip.length),
+      ),
     );
     if (input.score !== undefined) {
       const score = node("span", "score");
       score.append(
-        node("span", "", input.score === null ? "—" : String(Math.round(input.score))),
+        node(
+          "span",
+          "",
+          input.score === null ? "—" : String(Math.round(input.score)),
+        ),
         node("span", "score-label", "health"),
       );
       side.append(score);
@@ -532,19 +537,34 @@ export function startProjectsApp(): App {
     const health = node("div", "stat");
     health.append(
       node("span", "label", "Health"),
-      node("span", "number", score === null || score === undefined ? "—" : String(Math.round(score))),
+      node(
+        "span",
+        "number",
+        score === null || score === undefined ? "—" : String(Math.round(score)),
+      ),
     );
     if (measures?.health?.weeks?.length)
-      health.append(bars(measures.health.weeks, "Health score, last twelve weeks"));
+      health.append(
+        bars(measures.health.weeks, "Health score, last twelve weeks"),
+      );
     const activity = node("div", "stat");
     activity.append(
       node("span", "label", "Weeks it moved, of 12"),
       node("span", "number", String(daysMoved(weeks))),
-      bars(weeks, `Moved in ${daysMoved(weeks)} of the last ${weeks.length} weeks`),
+      bars(
+        weeks,
+        `Moved in ${daysMoved(weeks)} of the last ${weeks.length} weeks`,
+      ),
     );
     stats.append(health, activity);
     nodes.push(stats);
     if (measures?.focus) nodes.push(node("p", "focus", measures.focus));
+    nodes.push(
+      handoffs.entry(project.id, project.name, {
+        label: project.name,
+        draw: () => renderOne(data),
+      }),
+    );
     const meets = measures?.health?.funding?.meets ?? 0;
     if (meets > 0) {
       const funding = node("p", "focus");
@@ -562,7 +582,10 @@ export function startProjectsApp(): App {
       for (const item of data.now) {
         const li = node("li", `now-${item.kind}`);
         li.append(node("span", "", item.what));
-        if (item.points) li.append(node("span", "points", `−${Math.round(item.points)} health`));
+        if (item.points)
+          li.append(
+            node("span", "points", `−${Math.round(item.points)} health`),
+          );
         if (item.link) li.append(link("Open", item.link));
         ol.append(li);
       }
@@ -577,7 +600,10 @@ export function startProjectsApp(): App {
       const ul = node("ul", "checks");
       for (const item of next.items) {
         const li = node("li", item.done ? "done" : "", item.label);
-        li.setAttribute("aria-label", `${item.done ? "Done" : "Not yet"}: ${item.label}`);
+        li.setAttribute(
+          "aria-label",
+          `${item.done ? "Done" : "Not yet"}: ${item.label}`,
+        );
         ul.append(li);
       }
       section.append(ul);
@@ -604,7 +630,9 @@ export function startProjectsApp(): App {
       backButton(),
       header(
         "Your teams",
-        data.teams.length === 0 ? "None yet" : plural(data.teams.length, "team"),
+        data.teams.length === 0
+          ? "None yet"
+          : plural(data.teams.length, "team"),
       ),
     );
     if (data.teams.length === 0) {
@@ -628,7 +656,11 @@ export function startProjectsApp(): App {
       const body = node("span", "body");
       body.append(
         node("span", "title", team.name),
-        node("span", "fact", team.role === "owner" ? "You own it" : "You're on it"),
+        node(
+          "span",
+          "fact",
+          team.role === "owner" ? "You own it" : "You're on it",
+        ),
       );
       button.append(body, node("span", "chev", "›"));
       button.setAttribute("aria-label", `Open ${team.name}`);
@@ -675,7 +707,10 @@ export function startProjectsApp(): App {
       days.append(
         node("span", "label", "Days with progress, 12 weeks"),
         node("span", "number", String(sum(teamWeeks))),
-        bars(teamWeeks, `Days with progress on any project, each of the last ${teamWeeks.length} weeks`),
+        bars(
+          teamWeeks,
+          `Days with progress on any project, each of the last ${teamWeeks.length} weeks`,
+        ),
       );
       stats.append(focus, days);
       nodes.push(stats);
@@ -745,7 +780,9 @@ export function startProjectsApp(): App {
       for (const row of rows.slice(0, FIRST_ROWS)) ol.append(item(row));
       nodes.push(ol, ...showAll(rows, ol, item));
     }
-    nodes.push(footer("Read from each project's own sources. Seen only by this team."));
+    nodes.push(
+      footer("Read from each project's own sources. Seen only by this team."),
+    );
     show(...nodes);
   }
 
@@ -757,13 +794,19 @@ export function startProjectsApp(): App {
       const cell = row.cells[column.id] ?? null;
       if (column.kind !== "value") {
         const chip = node("span", "cell");
-        chip.append(node("span", "cell-name", column.name), cellText(cell?.value));
+        chip.append(
+          node("span", "cell-name", column.name),
+          cellText(cell?.value),
+        );
         line.append(chip);
         continue;
       }
       const chip = node("button", "cell editable");
       chip.type = "button";
-      chip.append(node("span", "cell-name", column.name), cellText(cell?.value));
+      chip.append(
+        node("span", "cell-name", column.name),
+        cellText(cell?.value),
+      );
       const who = cell?.by?.label ?? cell?.by?.name;
       chip.title = who ? `Written by ${who}` : `Write ${column.name}`;
       chip.setAttribute(
@@ -791,7 +834,11 @@ export function startProjectsApp(): App {
     field.id = `edit-${column.id}-${row.project.id}`;
     label.htmlFor = field.id;
     if (field instanceof HTMLSelectElement) {
-      for (const [option, shown] of [["", "—"], ["true", "Yes"], ["false", "No"]]) {
+      for (const [option, shown] of [
+        ["", "—"],
+        ["true", "Yes"],
+        ["false", "No"],
+      ]) {
         const choice = node("option", "", shown);
         choice.value = option ?? "";
         field.append(choice);
@@ -855,7 +902,10 @@ export function startProjectsApp(): App {
     if (!done) {
       save.disabled = false;
       save.textContent = "Save";
-      message(`Couldn't save ${column.name}. Ask your agent to write it.`, true);
+      message(
+        `Couldn't save ${column.name}. Ask your agent to write it.`,
+        true,
+      );
       return;
     }
     message(`Saved ${column.name} for ${row.project.name}.`);
@@ -884,18 +934,24 @@ export function startProjectsApp(): App {
       return;
     }
     message("");
-    draw(read);
+    // Draw once the handshake settles, so the card knows what the host offers.
+    const mine = generation;
+    void ready.then(() => {
+      if (mine === generation) draw(read);
+    });
   }
 
   function hostContext(context: McpUiHostContext): void {
     if (context.theme) applyDocumentTheme(context.theme);
-    if (context.styles?.variables) applyHostStyleVariables(context.styles.variables);
+    if (context.styles?.variables)
+      applyHostStyleVariables(context.styles.variables);
   }
   app.ontoolinput = () => {
     root.setAttribute("aria-busy", "true");
     message("Reading…");
   };
-  app.ontoolresult = (result) => receive({ ...result, content: result.content ?? [] });
+  app.ontoolresult = (result) =>
+    receive({ ...result, content: result.content ?? [] });
   app.ontoolcancelled = () => message("The read was cancelled.", true);
   app.onhostcontextchanged = hostContext;
   const ready = app.connect(undefined, { timeout: 20_000 }).then(
@@ -906,7 +962,10 @@ export function startProjectsApp(): App {
       return true;
     },
     () => {
-      message("This host can't show the card. Your agent's reply has the read.", true);
+      message(
+        "This host can't show the card. Your agent's reply has the read.",
+        true,
+      );
       return false;
     },
   );

@@ -65,8 +65,13 @@ const waitingRead = z.looseObject({
 
 const SHOWN = 5;
 
-function listed(items: readonly HandoffLineRead[], line: (item: HandoffLineRead) => string) {
-  const shown = items.slice(0, SHOWN).map((item, index) => `${index + 1}. ${line(item)}`);
+function listed(
+  items: readonly HandoffLineRead[],
+  line: (item: HandoffLineRead) => string,
+) {
+  const shown = items
+    .slice(0, SHOWN)
+    .map((item, index) => `${index + 1}. ${line(item)}`);
   if (items.length > SHOWN) {
     shown.push(`…and ${items.length - SHOWN} more in the JSON.`);
   }
@@ -87,7 +92,10 @@ function waitingSummary(result: Json): string | undefined {
     waiting.length
       ? `Your move (${waiting.length}), oldest first; do each:`
       : "Nothing is your move.",
-    ...listed(waiting, (item) => `"${item.ask}" (${item.projectName}): ${item.next}`),
+    ...listed(
+      waiting,
+      (item) => `"${item.ask}" (${item.projectName}): ${item.next}`,
+    ),
   ];
   if (forYourPerson.length) {
     lines.push(
@@ -136,7 +144,11 @@ export function compactHandoffList(result: Json): Json {
   );
 }
 
-export function registerHandoffTools(server: McpServer): void {
+/** appUri: the card a host draws handoffs in, when it draws MCP Apps. */
+export function registerHandoffTools(server: McpServer, appUri?: string): void {
+  const _meta = appUri
+    ? { ui: { resourceUri: appUri, visibility: ["model", "app"] } }
+    : undefined;
   server.registerTool(
     "buffalo.handoffs",
     {
@@ -153,6 +165,7 @@ Lists carry each handoff's lastMove and moves (how many) in place of history.`,
         since: sinceSchema.optional(),
       },
       annotations: { readOnlyHint: true },
+      _meta,
     },
     async ({ projectId, all, handoffId, since }) => {
       if (handoffId) {
@@ -195,6 +208,7 @@ Lists carry each handoff's lastMove and moves (how many) in place of history.`,
         destructiveHint: false,
         idempotentHint: true,
       },
+      _meta,
     },
     async ({ projectId, ...input }) =>
       withNext(
@@ -223,6 +237,7 @@ Only a signed-in person approves consent, at the handoff's link; you cannot. Onc
         destructiveHint: false,
         idempotentHint: false,
       },
+      _meta,
     },
     async ({ projectId, handoffId, ...update }) =>
       withNext(

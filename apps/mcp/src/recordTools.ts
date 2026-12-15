@@ -337,7 +337,7 @@ export function registerRecordTools(
   }
   registerStartTool(server);
   registerFundingTools(server);
-  registerHandoffTools(server);
+  registerHandoffTools(server, options.projectsAppUri);
   registerTeamTools(server, options.projectsAppUri);
   registerWeekTools(server);
 }

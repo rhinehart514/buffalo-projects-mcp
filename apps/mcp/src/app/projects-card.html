@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Your projects and teams · Buffalo Projects</title>
+    <title>Your projects, teams and handoffs · Buffalo Projects</title>
     <style>
       :root {
         /*__BRAND_TOKENS__*/
@@ -419,6 +419,136 @@
       .save:disabled {
         opacity: 0.6;
       }
+      button.button {
+        font: inherit;
+        font-weight: 600;
+        border: 0;
+        cursor: pointer;
+      }
+      .button.quiet {
+        background: transparent;
+        color: var(--ink);
+        border: 1px solid var(--line);
+        min-height: 36px;
+      }
+      .button:disabled {
+        opacity: 0.6;
+      }
+      .acts {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        padding: 0 8px 12px;
+      }
+      header + .acts {
+        padding: 0 0 4px;
+      }
+      .acts .button {
+        margin-top: 0;
+      }
+      .act {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+      }
+      .hstate {
+        flex: none;
+        font-size: 11px;
+        font-weight: 600;
+        line-height: 1;
+        padding: 4px 7px;
+        border-radius: 999px;
+        border: 1px solid var(--line);
+        color: var(--muted);
+      }
+      h1 .hstate {
+        margin-left: 8px;
+        vertical-align: middle;
+      }
+      .hstate-working,
+      .hstate-submitted {
+        color: var(--accent);
+        border-color: color-mix(in srgb, var(--accent) 40%, var(--canvas));
+      }
+      .hstate-approve,
+      .hstate-input-required {
+        color: var(--canvas);
+        background: var(--accent);
+        border-color: var(--accent);
+      }
+      .answer,
+      .compose-form {
+        display: grid;
+        gap: 8px;
+        width: 100%;
+      }
+      .answer textarea,
+      .compose-form input:not([type="checkbox"]) {
+        font: inherit;
+        width: 100%;
+        min-height: 40px;
+        padding: 8px 10px;
+        border-radius: 8px;
+        border: 1px solid var(--line);
+        background: var(--canvas);
+        color: var(--ink);
+        resize: vertical;
+      }
+      .answer .save,
+      .compose-form .save {
+        justify-self: start;
+        min-height: 36px;
+      }
+      .compose {
+        margin: 4px 0 8px;
+      }
+      .compose-form .views {
+        margin: 0;
+      }
+      .view[aria-checked="true"] {
+        background: var(--ink);
+        color: var(--canvas);
+        border-color: var(--ink);
+      }
+      .check {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 13px;
+        color: var(--muted);
+      }
+      .consent {
+        margin: 12px 0;
+        padding: 12px;
+        border-radius: 10px;
+        background: var(--surface);
+      }
+      .consent p {
+        margin: 4px 0 0;
+      }
+      .story {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+      .story li {
+        padding: 10px 0;
+        border-top: 1px solid var(--line);
+      }
+      .story p {
+        margin: 4px 0 0;
+      }
+      .story-top {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px 8px;
+        align-items: baseline;
+      }
+      .story-state {
+        font-weight: 600;
+      }
       .stat .bars {
         display: flex;
         width: 100%;
@@ -468,7 +598,7 @@
         .wrap {
           padding: 14px 12px;
         }
-        .line {
+        .line:not(.who) {
           display: none;
         }
         .bars {
