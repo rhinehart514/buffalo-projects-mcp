@@ -90,7 +90,16 @@ const startedSchema = z.looseObject({
   }),
   started: z.boolean(),
   sources: z
-    .array(z.looseObject({ label: z.string(), history: z.string().nullable() }))
+    .array(
+      z.looseObject({
+        label: z.string(),
+        history: z.string().nullable(),
+        confirm: z
+          .object({ code: z.string(), service: z.string(), place: z.string() })
+          .nullable()
+          .optional(),
+      }),
+    )
     .default([]),
 });
 
@@ -106,7 +115,13 @@ type Outcome =
   | { clientId: string; error: string };
 
 /** What a source's history means for the person, when it wasn't read now. */
-function historySays(history: string | null): string | null {
+function historySays(
+  history: string | null,
+  confirm?: { code: string; service: string; place: string } | null,
+): string | null {
+  if (history === "unconfirmed" && confirm) {
+    return `Not confirmed yet: your person adds ${confirm.code} to ${confirm.place} on ${confirm.service}, then attach it again to check. Nothing is read or shown until then.`;
+  }
   if (history === "nightly") {
     return "GitHub asked us to wait; tonight's read fills its twelve weeks. Nothing to do.";
   }
@@ -183,7 +198,8 @@ export function registerStartTool(server: McpServer): void {
             sources: started.sources.map((source) => ({
               label: source.label,
               history: source.history,
-              says: historySays(source.history),
+              confirm: source.confirm ?? null,
+              says: historySays(source.history, source.confirm),
             })),
           });
         } catch (error) {

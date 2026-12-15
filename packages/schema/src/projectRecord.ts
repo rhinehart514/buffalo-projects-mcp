@@ -309,6 +309,15 @@ export const recordSourceSchema = z
     countsPublicly: z.boolean(),
     attachedBy: actorSchema,
     attachedAt: iso,
+    /**
+     * An outside service's page (a channel, package, store, events page or
+     * campaign) not confirmed yet (12/15): it holds no address and nothing is
+     * read until the code shows on the page itself. Absent once confirmed.
+     */
+    proof: z
+      .object({ code: z.string().regex(/^bp-[a-z0-9]{6}$/u), askedAt: iso })
+      .strict()
+      .optional(),
   })
   .strict();
 export type RecordSource = z.infer<typeof recordSourceSchema>;
