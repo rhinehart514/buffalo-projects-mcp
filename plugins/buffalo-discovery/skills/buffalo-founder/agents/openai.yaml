@@ -1,0 +1,10 @@
+interface:
+  display_name: "Buffalo founder"
+  short_description: "Find Buffalo startup funding and founder events"
+dependencies:
+  tools:
+    - type: "mcp"
+      value: "buffalo-discovery"
+      description: "Free public Buffalo Projects discovery"
+      transport: "streamable_http"
+      url: "https://buffaloprojects.com/mcp?via=plugin"

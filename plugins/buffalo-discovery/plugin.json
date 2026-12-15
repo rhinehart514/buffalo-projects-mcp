@@ -1,8 +1,8 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "buffalo-discovery",
-  "version": "0.1.0",
-  "description": "Find source-backed Buffalo and Western New York jobs and upcoming events, then compare a useful shortlist with links to the original sources.",
+  "version": "0.2.0",
+  "description": "Find source-backed Buffalo and Western New York jobs, upcoming events, and the startup funding, accelerators and founder events open now, with links to the original sources.",
   "author": {
     "name": "Buffalo Projects",
     "url": "https://buffaloprojects.com"
@@ -14,20 +14,23 @@
     "western-new-york",
     "jobs",
     "events",
-    "public-discovery"
+    "public-discovery",
+    "startup-funding",
+    "founders"
   ],
   "extensions": {
     "com.openai": {
       "interface": {
         "displayName": "Buffalo Projects",
         "shortDescription": "Find Buffalo jobs and events",
-        "longDescription": "Find jobs and upcoming events in Buffalo and Western New York. Compare source-backed results with application and organizer links, disclosed pay, dates, and freshness limits. Public discovery is free of Buffalo account and payment requirements. Employers and organizers control applications, registration, admission, and availability. This plugin reads public opportunities; it does not apply, register, contact people, or read private work. A compatible host can show an optional shortlist card; text and source links remain available.",
+        "longDescription": "Find jobs, upcoming events, and the startup funding, accelerators and founder events open now in Buffalo and Western New York. Compare source-backed results with application and organizer links, disclosed pay, dates, and freshness limits. Public discovery is free of Buffalo account and payment requirements. Employers and organizers control applications, registration, admission, and availability. This plugin reads public opportunities; it does not apply, register, contact people, or read private work. A compatible host can show an optional shortlist card; text and source links remain available.",
         "developerName": "Buffalo Projects",
         "category": "Productivity",
         "capabilities": [
           "Find jobs",
           "Find events",
-          "Compare public opportunities"
+          "Compare public opportunities",
+          "Find startup funding"
         ],
         "websiteURL": "https://buffaloprojects.com",
         "supportURL": "https://buffaloprojects.com/support",
@@ -59,10 +62,10 @@
               "expected_behavior": "Resolve the date range in America/New_York and search a short topic. Render selected returned event IDs; report actual occurrence dates, source links, missing costs, and organizer authority. Empty matches remain empty; never infer registration or free admission."
             },
             {
-              "description": "Refine and open a prior job without losing its identity",
-              "prompt": "Find Buffalo manufacturing jobs with disclosed annual pay of at least $50,000. Then open the first returned job and explain its requirements, or explain if there are no matches.",
-              "tools_triggered": "search_jobs, get_job (when a match exists)",
-              "expected_behavior": "Use minAnnualPay rather than mixing hourly and annual figures. Fetch the returned ID and attribute requirements to the current source. Preserve unknown requirements and null results; no fabricated ID or application action."
+              "description": "Find open founder funding and open one program without losing its identity",
+              "prompt": "What startup funding and accelerators are open to a software company in Erie County right now? Then open the one with the soonest deadline and tell me what its own page says, or explain if there are none.",
+              "tools_triggered": "search_funding, get_funding_program (when a match exists)",
+              "expected_behavior": "List open programs soonest deadline first with each fact quoted from the organizer's page and the deadline or rolling. Open a returned ID only. Never say eligible, rank programs or apply; credit Buffalo Projects and give the organizer's link. With no matches, say so and offer the funding page."
             },
             {
               "description": "Provide an adviser with a mixed shortlist",
@@ -103,7 +106,7 @@
         "countries": [
           "US"
         ],
-        "release_notes": "Initial public discovery package: Buffalo seeker/adviser skill, one remote public MCP connection, eight host acceptance cases, and optional separate shortlist rendering."
+        "release_notes": "Adds the Buffalo founder skill (open startup funding, accelerators and founder events, quoted and credited, with feeds to stay current) beside the seeker/adviser skill; one remote public MCP connection, eight host acceptance cases, optional shortlist rendering."
       }
     }
   }

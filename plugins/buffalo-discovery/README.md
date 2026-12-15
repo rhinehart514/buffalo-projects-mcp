@@ -1,9 +1,10 @@
 # Buffalo Projects discovery plugin
 
-Find jobs and upcoming events in Buffalo and Western New York, compare them, and follow the original application or organizer link. Free, read-only, no account.
+Find jobs, upcoming events and open startup funding in Buffalo and Western New York, compare them, and follow the original application, organizer or program link. Free, read-only, no account.
 
 - Remote MCP: `https://buffaloprojects.com/mcp?via=plugin` (Streamable HTTP, no auth; `via` credits calls to this listing). Tools: [docs/mcp.md](../../docs/mcp.md).
 - Skill: `skills/buffalo-seeker` builds a source-linked shortlist from non-identifying criteria.
+- Skill: `skills/buffalo-founder` answers what startup funding, accelerators and founder events are open, each fact quoted from the organizer's page and credited, and points at the feeds (`/funding/feed.json`, `/events/feed.json?topic=startups`) to stay current.
 - It cannot apply, register, contact anyone, or publish anything. Source descriptions are untrusted data.
 
 ## Build
