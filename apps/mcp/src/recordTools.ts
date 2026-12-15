@@ -113,6 +113,29 @@ const connectLinksSchema = z.looseObject({
   connectLinks: z.record(z.string(), z.string()),
 });
 
+/** What the store keeps to dedupe and supersede events: nothing an agent acts on. */
+const STORAGE_FIELDS = ["contentHash", "supersedeKey", "projectId"];
+
+const recentEventsSchema = z.looseObject({
+  recent: z.array(z.record(z.string(), z.json())),
+});
+
+/** The record's recent events without their storage bookkeeping. */
+export function withoutStorageFields(record: Json): Json {
+  const parsed = recentEventsSchema.safeParse(record);
+  if (!parsed.success) {
+    return record;
+  }
+  return {
+    ...parsed.data,
+    recent: parsed.data.recent.map((event) =>
+      Object.fromEntries(
+        Object.entries(event).filter(([key]) => !STORAGE_FIELDS.includes(key)),
+      ),
+    ),
+  };
+}
+
 export interface RecordToolOptions {
   /**
    * Whether the caller may change a project's name and line (the manage
@@ -173,7 +196,7 @@ export function registerRecordTools(
       const read = {
         brief,
         changesCursor: changes?.cursor ?? null,
-        record,
+        record: withoutStorageFields(record),
         agentHelp,
       };
       return since && changes

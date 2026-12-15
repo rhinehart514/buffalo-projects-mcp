@@ -7,7 +7,7 @@ describe("MCP result formatting", () => {
     expect(content({ ok: true }, "Done")).toEqual({
       content: [
         { type: "text", text: "Done" },
-        { type: "text", text: '{\n  "ok": true\n}' },
+        { type: "text", text: '{"ok":true}' },
       ],
     });
   });
