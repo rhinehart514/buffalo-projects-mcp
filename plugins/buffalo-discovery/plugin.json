@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "buffalo-discovery",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Find source-backed Buffalo and Western New York jobs, upcoming events, and the startup funding, accelerators and founder events open now, with links to the original sources.",
   "author": {
     "name": "Buffalo Projects",
@@ -23,7 +23,7 @@
       "interface": {
         "displayName": "Buffalo Projects",
         "shortDescription": "Find Buffalo jobs and events",
-        "longDescription": "Find jobs, upcoming events, and the startup funding, accelerators and founder events open now in Buffalo and Western New York. Compare source-backed results with application and organizer links, disclosed pay, dates, and freshness limits. Public discovery is free of Buffalo account and payment requirements. Employers and organizers control applications, registration, admission, and availability. This plugin reads public opportunities; it does not apply, register, contact people, or read private work. A compatible host can show an optional shortlist card; text and source links remain available.",
+        "longDescription": "Find jobs, upcoming events, and the startup funding, accelerators and founder events open now in Buffalo and Western New York. Compare source-backed results with application and organizer links, disclosed pay, dates, and freshness limits. Discovery is free: the plugin signs in once with a free Buffalo Projects account. Employers and organizers control applications, registration, admission, and availability. This plugin reads public opportunities; it does not apply, register, contact people, or read private work. A compatible host can show an optional shortlist card; text and source links remain available.",
         "developerName": "Buffalo Projects",
         "category": "Productivity",
         "capabilities": [

@@ -1,0 +1,10 @@
+{
+  "name": "buffalo-projects",
+  "version": "0.4.0",
+  "description": "Find source-backed Buffalo and Western New York jobs, upcoming events, and the startup funding, accelerators and founder events open now, with links to the original sources.",
+  "mcpServers": {
+    "buffalo": {
+      "httpUrl": "https://buffaloprojects.com/mcp?via=gemini-extension"
+    }
+  }
+}

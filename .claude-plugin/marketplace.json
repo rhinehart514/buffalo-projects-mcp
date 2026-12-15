@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-marketplace.json",
+  "name": "buffalo-projects",
+  "owner": {
+    "name": "Buffalo Projects",
+    "url": "https://buffaloprojects.com"
+  },
+  "description": "Buffalo Projects for Claude Code: your projects and account, plus Buffalo and Western New York jobs, events and funding.",
+  "plugins": [
+    {
+      "name": "buffalo-projects",
+      "source": "./plugins/buffalo-discovery",
+      "description": "Find source-backed Buffalo and Western New York jobs, upcoming events, and the startup funding, accelerators and founder events open now, with links to the original sources.",
+      "version": "0.4.0",
+      "homepage": "https://buffaloprojects.com/developers",
+      "license": "MIT",
+      "keywords": [
+        "buffalo",
+        "western-new-york",
+        "jobs",
+        "events",
+        "public-discovery",
+        "startup-funding",
+        "founders"
+      ],
+      "mcpServers": {
+        "buffalo": {
+          "type": "http",
+          "url": "https://buffaloprojects.com/mcp?via=claude-plugin"
+        }
+      }
+    }
+  ]
+}

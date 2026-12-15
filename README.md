@@ -2,13 +2,23 @@
 
 The agent tools for [Buffalo Projects](https://buffaloprojects.com), the live, sourced record of startups, builders and opportunities in Buffalo and Western New York.
 
-- `apps/mcp`: the builder MCP's project record tools. Buffalo Projects serves them at `https://buffaloprojects.com/api/agent/mcp`; add that address to Claude, ChatGPT, Cursor or any MCP host and sign in.
+## Connect
+
+One remote MCP server: `https://buffaloprojects.com/mcp` (Streamable HTTP). Every call needs a free Buffalo Projects account; your client opens sign-in the first time. Setup for every client: [buffaloprojects.com/developers](https://buffaloprojects.com/developers).
+
+- Claude Code: `claude plugin marketplace add rhinehart514/buffalo-projects-mcp`, then `claude plugin install buffalo-projects@buffalo-projects`
+- Gemini CLI: `gemini extensions install https://github.com/rhinehart514/buffalo-projects-mcp`
+- Any other client: add `https://buffaloprojects.com/mcp` as a remote server and sign in.
+
+The JSON API and open data files need no key: see [the developer docs](https://buffaloprojects.com/developers).
+
+## What's here
+
+- `apps/mcp`: the project record tools the server runs.
 - `apps/cli`: the `buffalo` command.
 - `packages/*`: the shared schema and HTTP client both use.
-- `plugins/buffalo-discovery`: a plugin for finding Buffalo jobs, events and open startup funding from an AI assistant.
+- `plugins/buffalo-discovery`: the plugin for finding Buffalo jobs, events and open startup funding from an AI assistant (Claude Code, Codex, ChatGPT).
 - `tools/oxlint`: lint rules we use to keep agent-written TypeScript honest.
-
-Jobs and events are also open to any agent without an account: see [the developer docs](https://buffaloprojects.com/developers).
 
 ## Develop
 
