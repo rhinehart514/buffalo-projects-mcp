@@ -182,8 +182,10 @@ export type TeamValueInput = z.infer<typeof teamValueInputSchema>;
 
 /**
  * What an agent asks its person to change about a team (12/15): put some of
- * the person's projects in it, or add a column. Each becomes one approval on
- * a handoff's page; the change happens only when the person says yes there.
+ * the person's projects in it, add a column, start a team with projects they
+ * own, or open a join link they gave it. Each change becomes one approval on
+ * a handoff's page (a join, the team's own join page); the change happens
+ * only when the person says yes there.
  */
 export const teamAskSchema = z.discriminatedUnion("kind", [
   z
@@ -192,6 +194,22 @@ export const teamAskSchema = z.discriminatedUnion("kind", [
       projectIds: z.array(id).min(1).max(10),
     })
     .strict(),
-  z.object({ kind: z.literal("column"), column: teamColumnInputSchema }).strict(),
+  z
+    .object({ kind: z.literal("column"), column: teamColumnInputSchema })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("start"),
+      name: teamNameSchema,
+      projectIds: z.array(id).min(1).max(10),
+    })
+    .strict(),
+  /** A join or invite address (`…/projects?join=TOKEN`) or the bare token. */
+  z
+    .object({
+      kind: z.literal("join"),
+      link: z.string().trim().min(1).max(500),
+    })
+    .strict(),
 ]);
 export type TeamAsk = z.infer<typeof teamAskSchema>;

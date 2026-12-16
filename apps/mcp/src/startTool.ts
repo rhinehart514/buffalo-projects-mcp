@@ -5,6 +5,12 @@ import { z } from "zod";
 import { content } from "./format.js";
 import { call, type Json } from "./hosted.js";
 
+/**
+ * What a person can do about a repo on someone else's project: a teammate's
+ * is reached by joining their team, never by starting it again.
+ */
+export const TAKEN_HINT = `If it is a teammate's, ask them for their team's join link, then call buffalo.team_ask { kind: "join", link }; their projects come with the team.`;
+
 /** The record's own refusal, when it gave one: { error, code }. */
 const refusalSchema = z.object({ error: z.string(), code: z.string() });
 
@@ -29,7 +35,7 @@ function refusal(message: string): string {
     return message;
   }
   return parsed.data.code === "taken"
-    ? `${parsed.data.error}. It is not on any project of your person's, so retrying or reading their projects won't help, and whose it is stays private. Tell your person.`
+    ? `${parsed.data.error}. It is not on any project of your person's, so retrying or reading their projects won't help, and whose it is stays private. Tell your person. ${TAKEN_HINT}`
     : parsed.data.error;
 }
 
@@ -40,7 +46,7 @@ function refusal(message: string): string {
  */
 
 /** Projects in one call. Each reads its repo's twelve weeks, so a call stays short. */
-const START_MAX = 10;
+export const START_MAX = 10;
 /** No new project is begun after this long, so the call ends inside the server's limit. */
 const START_BUDGET_MS = 20_000;
 /** One start reads a repository's history; it may take longer than a plain call. */
@@ -71,7 +77,9 @@ const startItemSchema = z
       .min(1)
       .max(500)
       .optional()
-      .describe("owner/name or a GitHub URL. Its last twelve weeks are read now."),
+      .describe(
+        "owner/name or a GitHub URL. Its last twelve weeks are read now.",
+      ),
     site: z
       .string()
       .trim()
@@ -132,8 +140,8 @@ function historySays(
 }
 
 function nextStep(outcomes: Outcome[], remaining: string[]): string {
-  const done = outcomes.filter((o): o is Extract<Outcome, { projectId: string }> =>
-    "projectId" in o,
+  const done = outcomes.filter(
+    (o): o is Extract<Outcome, { projectId: string }> => "projectId" in o,
   );
   const parts: string[] = [];
   if (remaining.length) {
@@ -160,7 +168,7 @@ export function registerStartTool(server: McpServer): void {
     "buffalo.start",
     {
       title: "Start projects",
-      description: `Bring your person's projects into Buffalo Projects: up to ${START_MAX} per call, each with a name, one line, and optionally its GitHub repo and site, attached and read now so its charts (twelve weeks of commits, releases and deploys) fill today. To add their projects: list their repos (gh repo list, or the repos they name), pick the ones they're building, and send them all in one call; only projects your person really has, never a sample or test project to see if it works; no need to call buffalo.project first. Each project is private and owned by your person; nothing becomes public. Idempotent by clientId. A repo already on one of their projects returns that project (started: false); one on anyone else's project is refused. If remaining is not empty, call again. You cannot publish or change a project's ownership or status.`,
+      description: `Bring your person's projects into Buffalo Projects: up to ${START_MAX} per call, each with a name, one line, and optionally its GitHub repo and site, attached and read now so its charts (twelve weeks of commits, releases and deploys) fill today. Call buffalo.onboard first: it says which of their repos and sites are new, and start only the ones your person picked from that list, never your own pick, and never a sample or test project to see if it works. Each project is private and owned by your person; nothing becomes public. Idempotent by clientId. A repo already on one of their projects returns that project (started: false); one on anyone else's project is refused. If remaining is not empty, call again. You cannot publish or change a project's ownership or status.`,
       inputSchema: {
         projects: z.array(startItemSchema).min(1).max(START_MAX),
       },

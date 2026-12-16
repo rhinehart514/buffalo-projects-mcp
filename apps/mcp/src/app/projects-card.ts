@@ -29,6 +29,12 @@ import {
   type HandoffArgs,
   type HandoffRead,
 } from "./handoffs-view.js";
+import {
+  onboardViews,
+  readOnboard,
+  type Onboard,
+  type OnboardArgs,
+} from "./onboard-view.js";
 const STAGES = ["idea", "building", "live", "used"] as const;
 
 const text = z.string().nullish();
@@ -167,12 +173,16 @@ export type Read =
   | { kind: "one"; data: One }
   | { kind: "teams"; data: Teams }
   | { kind: "team"; data: Team }
+  | { kind: "onboard"; data: Onboard }
   | HandoffRead;
 
 export function readResult(result: CallToolResult): Read | null {
   const text = lastText(result);
   const handoffs = readHandoffResult(text);
   if (handoffs) return handoffs;
+  // Ahead of teams and the list: an onboard read carries teams and projects too.
+  const onboard = readOnboard(text);
+  if (onboard) return { kind: "onboard", data: onboard };
   const one = JsonText.pipe(OneSchema).safeParse(text);
   if (one.success) return { kind: "one", data: one.data };
   const team = JsonText.pipe(TeamSchema).safeParse(text);
@@ -315,22 +325,36 @@ export function startProjectsApp(): App {
     return foot;
   }
 
-  /** Call one of this server's tools through the host; null when it fails. */
-  async function call(
+  /** Call one of this server's tools through the host: its result, or the error it gave. */
+  async function attempt(
     name: string,
-    args: ToolArgs,
-  ): Promise<CallToolResult | null> {
+    args: ToolArgs | OnboardArgs,
+  ): Promise<{ result: CallToolResult | null; error: string | null }> {
     // A first result can arrive before the handshake settles: wait for it.
-    if (!(await ready)) return null;
+    if (!(await ready)) return { result: null, error: null };
     try {
       const result = await app.callServerTool(
         { name, arguments: { ...args } },
         { timeout: 30_000 },
       );
-      return result.isError ? null : result;
+      if (!result.isError) return { result, error: null };
+      const said = lastText(result).trim();
+      // A plain sentence is worth showing; JSON or a stack is not.
+      return {
+        result: null,
+        error: said && said.length <= 240 && !/^[[{]/u.test(said) ? said : null,
+      };
     } catch {
-      return null;
+      return { result: null, error: null };
     }
+  }
+
+  /** Call one of this server's tools through the host; null when it fails. */
+  async function call(
+    name: string,
+    args: ToolArgs,
+  ): Promise<CallToolResult | null> {
+    return (await attempt(name, args)).result;
   }
 
   /**
@@ -379,11 +403,24 @@ export function startProjectsApp(): App {
     trail,
   });
 
+  const onboard = onboardViews({
+    connected: () => connected,
+    attempt,
+    open,
+    message,
+    link,
+    header,
+    backButton,
+    show,
+    footer,
+  });
+
   function draw(read: Read): void {
     if (read.kind === "list") renderList(read.data);
     else if (read.kind === "one") renderOne(read.data);
     else if (read.kind === "teams") renderTeams(read.data);
     else if (read.kind === "team") renderTeam(read.data);
+    else if (read.kind === "onboard") onboard.draw(read.data);
     else handoffs.draw(read);
   }
 
