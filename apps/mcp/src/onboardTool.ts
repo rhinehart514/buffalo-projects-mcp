@@ -101,6 +101,10 @@ interface Step {
   readonly id: "projects" | "team" | "put-in";
   readonly done: boolean;
   readonly says: string;
+  /** What the person picks from; the call's selection stays empty until they do. */
+  readonly choices?:
+    | ReturnType<typeof startArguments>[]
+    | { id: string; name: string }[];
   readonly call:
     | {
         tool: "buffalo.start";
@@ -166,12 +170,11 @@ export function onboardSteps(
     ? {
         id: "projects",
         done: false,
-        says: `${fresh.length} ${fresh.length === 1 ? "is" : "are"} not on Buffalo Projects yet. Show your person the list and ask which ones they're really building; send buffalo.start only the ones they pick, never pick for them (a card that draws this list shows checkboxes). Up to ${START_MAX} per call: send more in a second call. Then call buffalo.onboard again to see them as yours.`,
+        says: `${fresh.length} ${fresh.length === 1 ? "is" : "are"} not on Buffalo Projects yet. Show your person the list and ask which ones they're really building; never pick for them (a card that draws this list shows checkboxes, none ticked). Put only the choices they pick into the call's projects, which is empty until they do: sent as it is, it is refused. Up to ${START_MAX} per call: send more in a second call. Then call buffalo.onboard again to see them as yours.`,
+        choices: fresh.map(startArguments),
         call: {
           tool: "buffalo.start",
-          arguments: {
-            projects: fresh.slice(0, START_MAX).map(startArguments),
-          },
+          arguments: { projects: [] },
         },
       }
     : {
@@ -211,13 +214,14 @@ export function onboardSteps(
         ? {
             id: "put-in",
             done: false,
-            says: `${unplaced.length} of your person's projects ${unplaced.length === 1 ? "is" : "are"} in no team (${unplaced.map((p) => p.name).join(", ")}). Ask them which go in ${plan.teams.length > 1 ? "which team" : first.name}, then call buffalo.team_ask with those.`,
+            says: `${unplaced.length} of your person's projects ${unplaced.length === 1 ? "is" : "are"} in no team (${unplaced.map((p) => p.name).join(", ")}). Ask them which go in ${plan.teams.length > 1 ? "which team" : first.name}; never pick for them. Put only the ids of the choices they pick into the call's projectIds, which is empty until they do: sent as it is, it is refused. Up to 10 per call.`,
+            choices: unplaced.map((p) => ({ id: p.id, name: p.name })),
             call: {
               tool: "buffalo.team_ask",
               arguments: {
                 kind: "put-in",
                 teamId: first.id,
-                projectIds: unplaced.map((p) => p.id),
+                projectIds: [],
               },
             },
           }
