@@ -706,12 +706,19 @@ export function onboardViews(kit: OnboardKit) {
     const label = node("label", "meta", "Team name");
     const name = node("input");
     name.id = fieldId("team-name");
-    name.maxLength = 80;
+    // The server's limit for a team's name.
+    name.maxLength = 60;
     name.autocomplete = "off";
     label.htmlFor = name.id;
     form.append(label, name);
-    if (outside.length > 0)
-      form.append(projectPicks(outside, "Projects to put in it"));
+    if (outside.length === 0) {
+      // A team starts with at least one of your projects in it.
+      form.append(
+        node("p", "meta", "Start a project above first; a team starts with one in it."),
+      );
+      return form;
+    }
+    form.append(projectPicks(outside, "Projects to put in it"));
     const send = node("button", "save", "Start it");
     send.type = "submit";
     form.append(send);
@@ -725,6 +732,10 @@ export function onboardViews(kit: OnboardKit) {
       const projectIds = outside
         .map((project) => project.id)
         .filter((id) => teamPicks.has(id));
+      if (projectIds.length === 0) {
+        message("Pick at least one project to put in it.", true);
+        return;
+      }
       void ask(
         { kind: "start", name: team, projectIds },
         send,
