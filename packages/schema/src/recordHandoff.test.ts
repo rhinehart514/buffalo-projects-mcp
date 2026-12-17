@@ -2,14 +2,18 @@ import { describe, expect, it } from "vitest";
 
 import {
   A2A_TASK_STATE,
+  deliveredLineSchema,
+  handleKey,
   HANDOFF_STATE_WORDS,
   HANDOFF_TERMINAL,
   handoffCreateSchema,
+  handoffOutsideMoveSchema,
   handoffSchema,
   handoffStateSchema,
   handoffUpdateSchema,
   handoffView,
 } from "./recordHandoff";
+import { agentEventKindSchema, EVENT_KIND_RULES } from "./projectRecord";
 
 const stored = {
   id: "h1",
@@ -69,10 +73,15 @@ describe("handoffs", () => {
   });
 
   it("keep the input small and strict", () => {
-    const base = { clientId: "c1", ask: "Ship it", to: { kind: "person", id: "bo" } };
+    const base = {
+      clientId: "c1",
+      ask: "Ship it",
+      to: { kind: "person", id: "bo" },
+    };
     expect(handoffCreateSchema.parse(base).needsPerson).toBe(false);
     expect(
-      handoffCreateSchema.safeParse({ ...base, url: "ftp://x.dev/file" }).success,
+      handoffCreateSchema.safeParse({ ...base, url: "ftp://x.dev/file" })
+        .success,
     ).toBe(false);
     expect(
       handoffCreateSchema.safeParse({ ...base, to: { kind: "team", id: "t" } })
@@ -92,5 +101,86 @@ describe("handoffs", () => {
         })),
       }).success,
     ).toBe(false);
+  });
+});
+
+describe("the switchboard's stored shapes (12/17), readable before they are written", () => {
+  it("keeps doneWhen, closedBy, evidence and an outside party, and never shows its account or link hash", () => {
+    const handoff = handoffSchema.parse({
+      ...stored,
+      to: {
+        kind: "outside",
+        name: "@sam-k",
+        handle: "sam-k",
+        personId: "sam",
+        linkHash: "a".repeat(64),
+      },
+      doneWhen: { kind: "commit", sourceId: "s1", match: "login" },
+      closedBy: "evidence",
+      evidence: {
+        eventId: "e1",
+        sourceId: "s1",
+        title: "Fix login",
+        url: null,
+        at: stored.createdAt,
+      },
+    });
+    expect(handoff.doneWhen).toMatchObject({ kind: "commit" });
+    expect(handoff.closedBy).toBe("evidence");
+    const view = JSON.stringify(handoffView(handoff));
+    expect(view).not.toContain("linkHash");
+    expect(view).not.toContain("personId");
+    // Stored before 12/17: the new fields default to null.
+    expect(handoffSchema.parse(stored)).toMatchObject({
+      doneWhen: null,
+      closedBy: null,
+      evidence: null,
+    });
+  });
+
+  it("lets no agent type a done line, and names no writer for one", () => {
+    expect(agentEventKindSchema.safeParse("done").success).toBe(false);
+    expect(EVENT_KIND_RULES.done.writers).toEqual([]);
+  });
+
+  it("reads a delivered line from outside a person's projects with no project", () => {
+    expect(
+      deliveredLineSchema.parse({
+        id: "d1",
+        holderId: "sam",
+        agent: null,
+        handoffId: "h1",
+        projectId: null,
+        projectName: null,
+        ask: "Fix it",
+        askedBy: "Ana (outside the team)",
+        askedAt: stored.createdAt,
+        closedAt: stored.createdAt,
+        closedBy: "person",
+        evidence: null,
+        outside: true,
+      }).projectId,
+    ).toBeNull();
+  });
+});
+
+describe("what someone outside a project will send (12/17)", () => {
+  it("keys a handle without its @ or case", () => {
+    expect(handleKey(" @Sam-K ")).toBe("sam-k");
+  });
+
+  it("needs words for a question and a link for done", () => {
+    expect(
+      handoffOutsideMoveSchema.safeParse({ state: "input-required" }).success,
+    ).toBe(false);
+    expect(
+      handoffOutsideMoveSchema.safeParse({ state: "completed" }).success,
+    ).toBe(false);
+    expect(
+      handoffOutsideMoveSchema.safeParse({
+        state: "completed",
+        artifacts: [{ url: "https://sam.example/fix" }],
+      }).success,
+    ).toBe(true);
   });
 });

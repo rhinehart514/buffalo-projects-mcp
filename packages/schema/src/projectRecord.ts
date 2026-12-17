@@ -347,6 +347,11 @@ export const eventKindSchema = z.enum([
   /** A person sent an application; the record keeps it so nobody sends it twice. */
   "submission",
   "next",
+  /**
+   * A handoff on this project finished (12/17): "Done: <ask>", written by the
+   * record itself as it closes, never by a caller.
+   */
+  "done",
 ]);
 export type EventKind = z.infer<typeof eventKindSchema>;
 
@@ -430,6 +435,9 @@ export const EVENT_KIND_RULES: Readonly<Record<EventKind, EventKindRule>> = {
   next: RETIRED(
     "next is retired since 12/12: record a note, or keep plans in your own tracker",
   ),
+  // Written only when a handoff closes (handoffStore.ts): its actor is the
+  // source whose evidence closed it, or who marked it done. Nobody types one.
+  done: { writers: [], publishable: false },
 };
 
 /** Whether a stored event is history from a kind retired on 12/12. */
@@ -509,6 +517,20 @@ export const submissionDataSchema = z
   .strict();
 export type SubmissionData = z.infer<typeof submissionDataSchema>;
 
+/** How a handoff was closed: by a source's evidence, or by someone's word. */
+export const handoffClosedBySchema = z.enum(["evidence", "person", "agent"]);
+export type HandoffClosedBy = z.infer<typeof handoffClosedBySchema>;
+
+/** What a done line carries: which handoff, and how it closed. */
+export const doneDataSchema = z
+  .object({
+    handoffId: id,
+    closedBy: handoffClosedBySchema,
+    /** Done by someone outside the project's people, by handle or link. */
+    outside: z.boolean(),
+  })
+  .strict();
+
 export const EVENT_DATA_SCHEMAS: Partial<Record<EventKind, z.ZodType>> = {
   measure: measureDataSchema,
   check: checkDataSchema,
@@ -519,6 +541,7 @@ export const EVENT_DATA_SCHEMAS: Partial<Record<EventKind, z.ZodType>> = {
   deploy: shipDataSchema.optional(),
   release: shipDataSchema.optional(),
   submission: submissionDataSchema,
+  done: doneDataSchema,
 };
 
 /** What a caller sends. The record assigns the stored id, actor and times. */

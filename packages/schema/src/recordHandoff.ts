@@ -1,6 +1,11 @@
 import { z } from "zod";
 
-import { actorSchema, RECORD_LIMITS } from "./projectRecord";
+import {
+  actorSchema,
+  handoffClosedBySchema,
+  RECORD_LIMITS,
+  type HandoffClosedBy,
+} from "./projectRecord";
 
 /**
  * A handoff: work handed between people and agents on one Project, in the
@@ -21,6 +26,12 @@ export const HANDOFF_LIMITS = Object.freeze({
   history: 100,
   /** Open handoffs one Project can hold, so a looping agent stops early. */
   openPerProject: 200,
+  /** Text a done-when matches in a title. */
+  match: 120,
+  /** A name for someone outside the project. */
+  outsideName: 80,
+  /** Handoffs to someone outside a project one person makes in a day. */
+  outsidePerDay: 20,
 });
 
 const id = z
@@ -77,6 +88,19 @@ export const A2A_TASK_STATE: Readonly<Record<HandoffState, string>> = {
   canceled: "TASK_STATE_CANCELED",
 };
 
+/** A Buffalo Projects handle, as typed: with or without its @, any case. */
+export const handoffHandleSchema = z
+  .string()
+  .trim()
+  .regex(/^@?[A-Za-z0-9][A-Za-z0-9-]{1,28}[A-Za-z0-9]$/u, "A handle, like @ana-ruiz");
+
+/** A handle as handleIndex keys it: no @, lower case. */
+export function handleKey(handle: string): string {
+  return handle.trim().replace(/^@/u, "").toLowerCase();
+}
+
+const outsideName = z.string().trim().min(1).max(HANDOFF_LIMITS.outsideName);
+
 /**
  * Who a handoff is to: a person on the Project, or one agent key. Kept
  * generic so a Team member is a person like any other.
@@ -86,6 +110,21 @@ export const handoffPartyInputSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("agent"), keyId: id }).strict(),
 ]);
 export type HandoffPartyInput = z.infer<typeof handoffPartyInputSchema>;
+
+/**
+ * Someone outside the project, as stored. The link's token is kept only as
+ * its hash; personId is the account a handle named, if one exists, and is
+ * never shown to who asked.
+ */
+const outsidePartySchema = z
+  .object({
+    kind: z.literal("outside"),
+    name: outsideName,
+    handle: z.string().max(30).nullable(),
+    personId: id.nullable(),
+    linkHash: z.string().regex(/^[a-f0-9]{64}$/u),
+  })
+  .strict();
 
 /** A party as stored: an agent carries the person who holds its key. */
 export const handoffPartySchema = z.discriminatedUnion("kind", [
@@ -98,8 +137,73 @@ export const handoffPartySchema = z.discriminatedUnion("kind", [
       label: z.string().trim().min(1).max(60),
     })
     .strict(),
+  outsidePartySchema,
 ]);
 export type HandoffParty = z.infer<typeof handoffPartySchema>;
+
+/** A party as anyone reads it: someone outside shows by name and handle only. */
+export type HandoffPartyView =
+  | Exclude<HandoffParty, { kind: "outside" }>
+  | {
+      readonly kind: "outside";
+      readonly name: string;
+      readonly handle: string | null;
+    };
+
+export function handoffPartyView(party: HandoffParty): HandoffPartyView {
+  return party.kind === "outside"
+    ? { kind: "outside", name: party.name, handle: party.handle }
+    : party;
+}
+
+/**
+ * What closes a handoff by itself (12/17): evidence one of the project's
+ * attached sources writes after the handoff was made. A deploy or release,
+ * a commit (each optionally with text its title contains), the site check
+ * passing, a measure reaching a value, or a page answering at an address on
+ * an attached site. Typed events never close one.
+ */
+export const doneWhenSchema = z.discriminatedUnion("kind", [
+  z
+    .object({
+      kind: z.literal("ship"),
+      sourceId: id,
+      match: z.string().trim().min(1).max(HANDOFF_LIMITS.match).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("commit"),
+      sourceId: id,
+      match: z.string().trim().min(1).max(HANDOFF_LIMITS.match).optional(),
+    })
+    .strict(),
+  z.object({ kind: z.literal("check"), sourceId: id }).strict(),
+  z
+    .object({
+      kind: z.literal("measure"),
+      sourceId: id,
+      name: z.string().trim().min(1).max(60),
+      atLeast: z.number().finite(),
+    })
+    .strict(),
+  z.object({ kind: z.literal("page"), sourceId: id, url: link }).strict(),
+]);
+export type DoneWhen = z.infer<typeof doneWhenSchema>;
+
+export { handoffClosedBySchema, type HandoffClosedBy };
+
+/** The event a source wrote that closed a handoff, or asked a person to. */
+export const handoffEvidenceSchema = z
+  .object({
+    eventId: id,
+    sourceId: id,
+    title: z.string().max(280),
+    url: z.string().max(HANDOFF_LIMITS.url).nullable(),
+    at: iso,
+  })
+  .strict();
+export type HandoffEvidence = z.infer<typeof handoffEvidenceSchema>;
 
 export const handoffArtifactSchema = z
   .object({
@@ -157,6 +261,12 @@ export const handoffSchema = z
     artifacts: z.array(handoffArtifactSchema).max(HANDOFF_LIMITS.artifacts),
     /** The last approval asked for, if any. */
     consent: handoffConsentSchema.nullable().default(null),
+    /** The evidence that closes it by itself, if the asker named one. */
+    doneWhen: doneWhenSchema.nullable().default(null),
+    /** Once completed: closed by a source's evidence, or a person's or agent's word. */
+    closedBy: handoffClosedBySchema.nullable().default(null),
+    /** The source event that matched its doneWhen. */
+    evidence: handoffEvidenceSchema.nullable().default(null),
     createdAt: iso,
     updatedAt: iso,
     /* Stored for queries; computed from the fields above on every write. */
@@ -217,11 +327,82 @@ export const handoffAnswerSchema = z
   .strict();
 export type HandoffAnswer = z.infer<typeof handoffAnswerSchema>;
 
-/** What a handoff shows outside storage: no query fields. */
+/**
+ * What someone outside a project does on a handoff handed to them, from its
+ * link or their own account: say they're on it, ask a question, mark it done
+ * with a link, or decline.
+ */
+export const handoffOutsideMoveSchema = z
+  .object({
+    state: z.enum(["working", "input-required", "completed", "failed"]),
+    message: z.string().trim().min(1).max(HANDOFF_LIMITS.message).optional(),
+    artifacts: z
+      .array(handoffArtifactSchema)
+      .max(HANDOFF_LIMITS.artifactsPerMove)
+      .optional(),
+  })
+  .strict()
+  .refine((move) => move.state !== "input-required" || move.message, {
+    message: "A question needs its words in message",
+  })
+  .refine((move) => move.state !== "completed" || move.artifacts?.length, {
+    message: "Marking it done needs a link to what was done",
+  });
+export type HandoffOutsideMove = z.infer<typeof handoffOutsideMoveSchema>;
+
+/**
+ * A line on the account of whoever did the work, private to them, written
+ * when a handoff they or their agent held completes (12/17). Deleted with
+ * their account.
+ */
+export const deliveredLineSchema = z
+  .object({
+    id,
+    /** The person whose line it is: who did it, or who holds the agent that did. */
+    holderId: id,
+    /** The agent that did it, when one did. */
+    agent: z
+      .object({ keyId: id, label: z.string().trim().min(1).max(60) })
+      .strict()
+      .nullable(),
+    handoffId: id,
+    /** Null when the work came from outside the person's projects. */
+    projectId: id.nullable(),
+    /** Null when the work came from outside the person's projects. */
+    projectName: z.string().max(RECORD_LIMITS.nameLength).nullable(),
+    ask: z.string().max(HANDOFF_LIMITS.ask),
+    askedBy: z.string().max(120),
+    askedAt: iso,
+    closedAt: iso,
+    closedBy: handoffClosedBySchema,
+    evidence: z
+      .object({
+        title: z.string().max(280),
+        url: z.string().max(HANDOFF_LIMITS.url).nullable(),
+      })
+      .strict()
+      .nullable(),
+    outside: z.boolean(),
+  })
+  .strict();
+export type DeliveredLine = z.infer<typeof deliveredLineSchema>;
+
+/** What a handoff shows outside storage: no query fields, no link hash. */
 export type HandoffView = Omit<
   Handoff,
-  "open" | "asker" | "assignee" | "holders" | "waitingOn" | "involved"
-> & { readonly stateWords: string };
+  | "open"
+  | "asker"
+  | "assignee"
+  | "holders"
+  | "waitingOn"
+  | "involved"
+  | "to"
+  | "from"
+> & {
+  readonly from: HandoffPartyView;
+  readonly to: HandoffPartyView;
+  readonly stateWords: string;
+};
 
 export function handoffView(handoff: Handoff): HandoffView {
   const {
@@ -233,5 +414,10 @@ export function handoffView(handoff: Handoff): HandoffView {
     involved: _involved,
     ...shown
   } = handoff;
-  return { ...shown, stateWords: HANDOFF_STATE_WORDS[handoff.state] };
+  return {
+    ...shown,
+    from: handoffPartyView(handoff.from),
+    to: handoffPartyView(handoff.to),
+    stateWords: HANDOFF_STATE_WORDS[handoff.state],
+  };
 }
