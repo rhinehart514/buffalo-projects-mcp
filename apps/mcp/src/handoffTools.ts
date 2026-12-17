@@ -1,7 +1,10 @@
 import {
   handoffCreateSchema,
+  handoffRuleIdSchema,
   handoffStateSchema,
   handoffUpdateSchema,
+  routeKindSchema,
+  routeTargetSchema,
 } from "@buffalo/schema";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
@@ -20,6 +23,7 @@ export const HANDOFF_TOOL_NAMES = [
   "buffalo.handoffs",
   "buffalo.handoff",
   "buffalo.handoff_state",
+  "buffalo.handoff_rules",
 ] as const;
 
 export const HANDOFF_PROMPT_NAME = "hand_off_work";
@@ -61,6 +65,7 @@ const waitingRead = z.looseObject({
   waiting: z.array(handoffLine).default([]),
   forYourPerson: z.array(handoffLine).default([]),
   changed: z.array(handoffLine).nullable().default(null),
+  delivered: z.array(z.looseObject({})).default([]),
 });
 
 const SHOWN = 5;
@@ -87,7 +92,7 @@ function waitingSummary(result: Json): string | undefined {
   if (!parsed.success) {
     return undefined;
   }
-  const { waiting, forYourPerson, changed } = parsed.data;
+  const { waiting, forYourPerson, changed, delivered } = parsed.data;
   const lines = [
     waiting.length
       ? `Your move (${waiting.length}), oldest first; do each:`
@@ -105,6 +110,11 @@ function waitingSummary(result: Json): string | undefined {
   }
   if (changed) {
     lines.push(`${changed.length} changed since your cursor (in changed).`);
+  }
+  if (delivered.length) {
+    lines.push(
+      `${delivered.length} finished by you or your person's agents (in delivered).`,
+    );
   }
   lines.push("Pass cursor as since next time to see only what changed.");
   return lines.join("\n");
@@ -153,10 +163,10 @@ export function registerHandoffTools(server: McpServer, appUri?: string): void {
     "buffalo.handoffs",
     {
       title: "Handoffs: your move, one project's, or one handoff",
-      description: `Read handoffs. Each has ask, detail, url, from, to, state (${STATES}; input-required reads "needs a person"), history (every move: state, at, by, message), artifacts (links), consent (an approval asked of a person: ask, status pending/approved/declined, who answered), turn (yours, theirs, a-person, done), next (the exact call to make) and link (the page a person opens).
-- No arguments: waiting (your move now, oldest first), asked (what you asked for, someone else's move), forYourPerson (what waits on the person holding this key: send them each link), counts per projectId, and cursor. Pass since: cursor next time to also get changed, everything of yours that moved, finished ones too.
-- projectId: that project's handoffs, open first (all: true adds finished ones), and canHandTo: the people and agents on it you can hand work to, each with the to value buffalo.handoff takes.
-- handoffId: one handoff with its whole history, and names of the people it mentions.
+      description: `Read handoffs. Each has ask, detail, url, from, to (a person, an agent, or someone outside the project by name), state (${STATES}; input-required reads "needs a person"), history (every move: state, at, by, message), artifacts (links), consent (an approval asked of a person: ask, status pending/approved/declined, who answered), doneWhen and closesWhen (the source evidence that closes it by itself, in words), closedBy once completed (evidence: a source's own reader wrote the matching event, named in evidence { eventId, title, url }; person or agent: someone's word), turn (yours, theirs, a-person, done), next (the exact call to make) and link (the page a person opens). One with outside: true was handed to you from outside your projects: you see only its ask and moves, never the project.
+- No arguments: waiting (your move now, oldest first), asked (what you asked for, someone else's move), forYourPerson (what waits on the person holding this key: send them each link), counts per projectId, delivered (what you or your person's agents finished, newest first: ask, project, when, closedBy and evidence; private to your person) and cursor. Pass since: cursor next time to also get changed, everything of yours that moved, finished ones too.
+- projectId: that project's handoffs, open first (all: true adds finished ones); canHandTo: the people and agents on it you can hand work to, each with the to value buffalo.handoff takes, an agent's person (holder) and scopes, and closed (what each finished here: total, byEvidence per done-when kind, byWord, last asks); closers: the done-when options this project's sources can show, each { doneWhen, words } ready to pass to buffalo.handoff as doneWhen; and switchboard: its rules (each on or off, who turned it on), standing routes, and suggestedRoutes (someone who closed 3 or more asks of a kind here, with closed: the count, and confirm: what to pass to buffalo.handoff_rules). A handoff with rule set was opened or handed back by a rule, not a person; its detail says which rule and how to turn it off.
+- handoffId: one handoff with its whole history, names of the people it mentions, and context: a warm start for picking it up (the project's last 28 days as lines only its sources wrote, typed and simulated events left out, repeated checks folded with each failure kept, commits folded per repo; its open handoffs; this handoff's moves so far).
 Lists carry each handoff's lastMove and moves (how many) in place of history.`,
       inputSchema: {
         projectId: projectIdInputSchema.optional(),
@@ -198,7 +208,7 @@ Lists carry each handoff's lastMove and moves (how many) in place of history.`,
     {
       title: "Hand off work on a project",
       description:
-        "Hand work on a project to a person or an agent on it. Get the to value from canHandTo in buffalo.handoffs { projectId }: { kind: \"person\", id } or { kind: \"agent\", keyId }. ask says what is wanted in a line; detail and url are optional. Set needsPerson when the last step is a person's to allow (publishing, sending, applying): then it is finished only after a person approves. Give a clientId you would reuse on retry: sending it again returns the first. It starts submitted, attributed to this key; the answer's next and link say what happens now. You never publish or send on anyone's behalf without a person's approval.",
+        'Hand work on a project to a person or an agent on it, or to someone outside it. Get the to value from canHandTo in buffalo.handoffs { projectId }: { kind: "person", id } or { kind: "agent", keyId }. Leave to out to let a standing route a person confirmed for the done-when\'s kind pick who; with none, it goes to your person. Outside the project: { kind: "handle", handle } (a Buffalo Projects account by its handle) or { kind: "link", name } (anyone): the answer\'s outsideLink is a private page, shown only in this answer (and again on a retry with the same clientId), that your person passes on themselves; nothing is sent, and the answer is the same whether or not a handle has an account (if it does, it also waits in their Needs you). Someone outside sees only the ask, detail, url, done-when and moves, never the project. ask says what is wanted in a line; detail and url are optional. doneWhen (optional, one of closers from buffalo.handoffs { projectId }): the evidence a project source writes that closes it by itself, such as a commit whose title contains some text, a deploy or release, the site check passing, a measure reaching a value, or a page answering; typed events never close it. Set needsPerson when the last step is a person\'s to allow (publishing, sending, applying): then it is finished only after a person approves, and matching evidence asks them to confirm instead. Give a clientId you would reuse on retry: sending it again returns the first. It starts submitted, attributed to this key; the answer\'s next and link say what happens now. You never publish or send on anyone\'s behalf without a person\'s approval.',
       inputSchema: {
         projectId: projectIdInputSchema,
         ...handoffCreateSchema.shape,
@@ -226,7 +236,8 @@ Lists carry each handoff's lastMove and moves (how many) in place of history.`,
       description: `Move a handoff you asked for or that is handed to this key; the answer's next says what comes after.
 - Handed to you: working (take it), input-required with message (ask a question), input-required with consent { ask } (a step a person must allow: publish, send, apply; include artifacts so they see what is ready), completed with artifacts (links to evidence of what you made), failed with message (why you can't).
 - You asked: working with message (answer its question), completed (accept), canceled.
-Only a signed-in person approves consent, at the handoff's link; you cannot. Once approved, do the step and mark it completed. A finished handoff stays finished.`,
+- Handed to your person from outside their projects (outside: true): working, input-required with message, completed with artifacts (a link is required), or failed to decline.
+Only a signed-in person approves consent, at the handoff's link; you cannot. Once approved, do the step and mark it completed. A finished handoff stays finished; completing one writes "Done: <ask>" on its project's record and a delivered line for whoever did it.`,
       inputSchema: {
         projectId: projectIdInputSchema,
         handoffId: handoffIdSchema,
@@ -247,6 +258,56 @@ Only a signed-in person approves consent, at the handoff's link; you cannot. Onc
           { method: "PATCH", body: JSON.stringify(update) },
         ),
       ),
+  );
+  server.registerTool(
+    "buffalo.handoff_rules",
+    {
+      title: "Handoff rules and routes: read them, or ask your person",
+      description: `Rules open or hand back handoffs from evidence with no one asking, and routes hand asks of a kind to one person or agent. Every rule is off until a team's owner (or the owner of a project in no team) turns it on; a route takes effect only once a signed-in owner confirms it. Nothing is ever sent: an ask lands in Needs you and in an agent's buffalo.handoffs. Rules: site-down (a failing site check opens "Get <site> answering again" for the route that takes site checks, or the project's owner; it closes itself when the check passes), waited (a handoff waiting 3 days on someone's move goes back to who asked), quiet (a project with no source evidence for 14 days asks its owner whether to keep it going; closes on new evidence or the back burner).
+- projectId alone: the project's rules, routes and suggestedRoutes, and canChange.
+- rule with on: true, or route { kind, to, scope }: asks your person with an approval on a handoff; the answer's link is the page where they say yes. You never turn a rule on or confirm a route yourself, and you never turn one off or remove one: those are your person's, in Settings. route kind is "ship", "commit", "commit:<sourceId>", "check", "measure" or "page"; to is { kind: "person", id } or { kind: "agent", keyId } from canHandTo; take suggestedRoutes[].confirm as it is. A route only picks who takes an ask: what needs a person still needs one.`,
+      inputSchema: {
+        projectId: projectIdInputSchema,
+        rule: handoffRuleIdSchema.optional(),
+        on: z.literal(true).optional(),
+        route: z
+          .object({
+            kind: routeKindSchema,
+            to: routeTargetSchema,
+            scope: z.enum(["project", "team"]).optional(),
+          })
+          .strict()
+          .optional(),
+      },
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: true,
+      },
+    },
+    async ({ projectId, rule, on, route }) => {
+      const path = `/api/projects/${encodeURIComponent(projectId)}/handoff-rules`;
+      if (!rule && !route) {
+        return content(await call(path, "read the handoff rules"));
+      }
+      const body = rule ? { rule, on: on ?? true } : { route };
+      const result = await call(path, "ask your person", {
+        method: "POST",
+        body: JSON.stringify(body),
+      });
+      const parsed = z
+        .looseObject({
+          link: z.string().nullable().optional(),
+          note: z.string().optional(),
+        })
+        .safeParse(result);
+      const note = parsed.success ? parsed.data.note : undefined;
+      const link = parsed.success ? parsed.data.link : null;
+      return content(
+        result,
+        note ? `Next: ${note}${link ? ` ${link}` : ""}` : undefined,
+      );
+    },
   );
   server.registerPrompt(
     HANDOFF_PROMPT_NAME,

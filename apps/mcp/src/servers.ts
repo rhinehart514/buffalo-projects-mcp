@@ -12,6 +12,7 @@ export {
 } from "./handoffTools.js";
 export type { Json } from "./hosted.js";
 export { WEEK_TOOL_NAMES } from "./weekTools.js";
+export { yourMoveLine } from "./yourMove.js";
 
 /**
  * Said first on every server an agent connects to: there is no sandbox, so

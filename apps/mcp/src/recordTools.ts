@@ -18,6 +18,7 @@ import { registerOnboardTool } from "./onboardTool.js";
 import { registerStartTool } from "./startTool.js";
 import { registerTeamTools } from "./teamTools.js";
 import { registerWeekTools } from "./weekTools.js";
+import { withYourMove } from "./yourMove.js";
 
 /**
  * The project record for agents: four tools over one shared record, plus
@@ -160,12 +161,21 @@ export interface RecordToolOptions {
    * that draw MCP Apps show buffalo.project's and buffalo.team's results in it.
    */
   readonly projectsAppUri?: string;
+  /**
+   * How many handoffs wait on this key or its person. When given, every
+   * buffalo.* answer starts with "Your move: N handoffs (buffalo.handoffs)"
+   * while N is above zero: the agent is woken in-band, nothing is sent.
+   */
+  readonly waitingCount?: () => Promise<number>;
 }
 
 export function registerRecordTools(
   server: McpServer,
   options: RecordToolOptions = {},
 ): void {
+  if (options.waitingCount) {
+    withYourMove(server, options.waitingCount);
+  }
   register(server, {
     name: "buffalo.project",
     title: "Read your projects, or one project",

@@ -30,6 +30,8 @@ const PartySchema = z.looseObject({
   keyId: text,
   holderId: text,
   label: text,
+  name: text,
+  handle: text,
 });
 const MoveSchema = z.looseObject({
   state: z.string(),
@@ -60,6 +62,12 @@ const HandoffSchema = z.looseObject({
   turn: z.string(),
   next: text,
   link: z.string(),
+  /** What closes it by itself, in words; null when nothing does. */
+  closesWhen: text,
+  closedBy: text,
+  evidence: z
+    .looseObject({ title: z.string(), url: text, at: text })
+    .nullish(),
   createdAt: text,
   updatedAt: text,
   people: z.record(z.string(), z.looseObject({ name: z.string() })).nullish(),
@@ -67,8 +75,19 @@ const HandoffSchema = z.looseObject({
 const PeopleSchema = z
   .record(z.string(), z.looseObject({ name: z.string() }))
   .default({});
+const DeliveredSchema = z.looseObject({
+  id: z.string(),
+  ask: z.string(),
+  projectName: text,
+  askedBy: text,
+  closedAt: text,
+  closedBy: text,
+  agent: z.looseObject({ label: z.string() }).nullish(),
+  evidence: z.looseObject({ title: z.string(), url: text }).nullish(),
+});
 const InboxSchema = z.looseObject({
   waiting: z.array(HandoffSchema),
+  delivered: z.array(DeliveredSchema).default([]),
   asked: z.array(HandoffSchema).default([]),
   forYourPerson: z.array(HandoffSchema).default([]),
   cursor: z.string(),
@@ -82,9 +101,14 @@ const HandToSchema = z.looseObject({
   role: text,
   you: z.boolean().nullish(),
 });
+const CloserSchema = z.looseObject({
+  doneWhen: z.looseObject({ kind: z.string() }),
+  words: z.string(),
+});
 const ProjectHandoffsSchema = z.looseObject({
   handoffs: z.array(HandoffSchema),
   canHandTo: z.array(HandToSchema).default([]),
+  closers: z.array(CloserSchema).default([]),
   people: PeopleSchema,
 });
 const OneHandoffSchema = z.looseObject({ handoff: HandoffSchema });
@@ -95,6 +119,8 @@ type People = z.infer<typeof PeopleSchema>;
 type Inbox = z.infer<typeof InboxSchema>;
 type ProjectHandoffs = z.infer<typeof ProjectHandoffsSchema>;
 type HandTo = z.infer<typeof HandToSchema>;
+type Closer = z.infer<typeof CloserSchema>;
+type Delivered = z.infer<typeof DeliveredSchema>;
 
 export type HandoffRead =
   | { kind: "inbox"; data: Inbox }
@@ -125,6 +151,8 @@ export type HandoffArgs = {
     | { readonly kind: "person"; readonly id: string }
     | { readonly kind: "agent"; readonly keyId: string };
   readonly needsPerson?: boolean;
+  /** One of the project's closers, as read: evidence that closes it by itself. */
+  readonly doneWhen?: Closer["doneWhen"];
 };
 
 /** What the card lends the handoff views. */
@@ -163,6 +191,25 @@ const STATE_WORDS = new Map([
 ]);
 const words = (state: string) => STATE_WORDS.get(state) ?? state;
 
+/** A done-when for people: the agent's instructions in brackets left off. */
+const closerWords = (value: string) => value.replace(/\s*\([^)]*\)$/u, "");
+
+/** What closes it, or what closed it: the evidence, or someone's word. */
+function closedLine(handoff: Handoff): string | null {
+  if (handoff.state === "completed") {
+    if (handoff.closedBy === "evidence" && handoff.evidence) {
+      const when = shortDate(handoff.evidence.at ?? handoff.updatedAt ?? "");
+      return `Closed by ${handoff.evidence.title}${when ? ` · ${when}` : ""}`;
+    }
+    return handoff.closedBy === "agent"
+      ? "Marked done by an agent"
+      : "Accepted by a person";
+  }
+  return handoff.turn !== "done" && handoff.closesWhen
+    ? `Closes itself on ${closerWords(handoff.closesWhen)}`
+    : null;
+}
+
 /** Who the picker already named: people by id, agents' holders by their id. */
 function namesOf(targets: readonly HandTo[]): People {
   const people: People = {};
@@ -189,6 +236,10 @@ export function partyName(
   }
   if (party.kind === "person")
     return (party.id ? people[party.id]?.name : undefined) ?? "A teammate";
+  if (party.kind === "outside")
+    return party.handle
+      ? `@${party.handle} (outside the project)`
+      : `${party.name ?? "Someone"} (by private link)`;
   return "Buffalo Projects";
 }
 
@@ -397,8 +448,17 @@ export function handoffViews(kit: HandoffKit) {
           : who,
       ),
     );
+    const closed = closedLine(handoff);
+    if (closed)
+      body.append(
+        node(
+          "span",
+          handoff.closedBy === "evidence" ? "fact evidence" : "fact",
+          closed,
+        ),
+      );
     const last = lastLine(handoff, people);
-    if (last) body.append(node("span", "fact", last));
+    if (last && !closed) body.append(node("span", "fact", last));
     button.append(body, node("span", "chev", "›"));
     button.setAttribute("aria-label", `Open the handoff ${handoff.ask}`);
     button.addEventListener(
@@ -485,9 +545,43 @@ export function handoffViews(kit: HandoffKit) {
       section("You're waiting on", theirs, (handoff) =>
         row({ handoff, people, act: null, from: here, showProject: true }),
       ),
+      delivered(data.delivered),
       footer(),
     );
     show(...nodes);
+  }
+
+  /** What the person and their agents finished: their own, private lines. */
+  function delivered(lines: readonly Delivered[]): HTMLElement | null {
+    if (lines.length === 0) return null;
+    const box = node("section");
+    box.append(node("h2", "", `What you delivered · ${lines.length} · only you`));
+    const ol = node("ol", "rows");
+    for (const line of lines.slice(0, 5)) {
+      const li = node("li", "item hitem");
+      const body = node("span", "body");
+      body.append(node("span", "title", line.ask));
+      const where = [
+        line.projectName ?? "Outside your projects",
+        line.askedBy ? `asked by ${line.askedBy}` : null,
+        line.agent ? `done by ${line.agent.label}` : null,
+        shortDate(line.closedAt ?? ""),
+      ]
+        .filter(Boolean)
+        .join(" · ");
+      body.append(node("span", "line who", where));
+      body.append(
+        node(
+          "span",
+          line.evidence ? "fact evidence" : "fact",
+          line.evidence ? `Closed by ${line.evidence.title}` : "Accepted",
+        ),
+      );
+      li.append(body);
+      ol.append(li);
+    }
+    box.append(ol);
+    return box;
   }
 
   function renderProject(data: ProjectHandoffs): void {
@@ -509,7 +603,9 @@ export function handoffViews(kit: HandoffKit) {
       ),
     ];
     if (projectId && data.canHandTo.length > 0) {
-      nodes.push(composer(projectId, projectName, data.canHandTo, here));
+      nodes.push(
+        composer(projectId, projectName, data.canHandTo, data.closers, here),
+      );
     }
     nodes.push(
       section("Open", live, (handoff) =>
@@ -543,6 +639,7 @@ export function handoffViews(kit: HandoffKit) {
     projectId: string,
     projectName: string,
     targets: readonly HandTo[],
+    closers: readonly Closer[],
     here: Place & { args?: HandoffArgs },
   ): HTMLElement {
     const box = node("section", "compose");
@@ -590,9 +687,30 @@ export function handoffViews(kit: HandoffKit) {
         needsPerson,
         " A person approves the last step (publishing, sending, applying)",
       );
+      const doneLabel = node("label", "meta", "Done when");
+      const doneWhen = node("select");
+      doneWhen.id = `done-${projectId}`;
+      doneLabel.htmlFor = doneWhen.id;
+      closers.forEach((closer, index) => {
+        const option = node("option", "", closerWords(closer.words));
+        option.value = String(index);
+        doneWhen.append(option);
+      });
+      const accept = node("option", "", "I'll accept it myself");
+      accept.value = "";
+      doneWhen.append(accept);
       const send = node("button", "save", "Hand off");
       send.type = "submit";
-      form.append(askLabel, ask, whoLabel, who, consent, send);
+      form.append(
+        askLabel,
+        ask,
+        whoLabel,
+        who,
+        doneLabel,
+        doneWhen,
+        consent,
+        send,
+      );
       form.addEventListener("keydown", (event) => {
         if (event.key === "Escape") form.replaceWith(toggle);
       });
@@ -618,6 +736,9 @@ export function handoffViews(kit: HandoffKit) {
             ask: line,
             to,
             needsPerson: needsPerson.checked,
+            doneWhen: doneWhen.value
+              ? closers[Number(doneWhen.value)]?.doneWhen
+              : undefined,
           },
           chosen.name,
           projectName,
@@ -686,6 +807,30 @@ export function handoffViews(kit: HandoffKit) {
       const line = node("div", "acts");
       line.append(control);
       nodes.push(line);
+    }
+    const closed = closedLine(handoff);
+    if (closed || handoff.closesWhen) {
+      const box = node("section", "consent consent-done-when");
+      box.append(node("span", "label", "Done when"));
+      if (handoff.state === "completed" && handoff.evidence?.url) {
+        const line = node("p", "");
+        line.append(
+          "Closed by ",
+          link(handoff.evidence.title, handoff.evidence.url),
+          " · from the project's own source",
+        );
+        box.append(line);
+      } else {
+        box.append(
+          node(
+            "p",
+            "",
+            closed ??
+              (handoff.closesWhen ? closerWords(handoff.closesWhen) : ""),
+          ),
+        );
+      }
+      nodes.push(box);
     }
     if (handoff.consent) {
       const box = node("section", `consent consent-${handoff.consent.status}`);

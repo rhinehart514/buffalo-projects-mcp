@@ -32,6 +32,10 @@ export const HANDOFF_LIMITS = Object.freeze({
   outsideName: 80,
   /** Handoffs to someone outside a project one person makes in a day. */
   outsidePerDay: 20,
+  /** What rules may do on one project in a day: asks opened and handoffs handed back. */
+  ruleActionsPerDay: 5,
+  /** Standing routes one project or team holds: one per kind of ask. */
+  routesPerScope: 20,
 });
 
 const id = z
@@ -92,7 +96,10 @@ export const A2A_TASK_STATE: Readonly<Record<HandoffState, string>> = {
 export const handoffHandleSchema = z
   .string()
   .trim()
-  .regex(/^@?[A-Za-z0-9][A-Za-z0-9-]{1,28}[A-Za-z0-9]$/u, "A handle, like @ana-ruiz");
+  .regex(
+    /^@?[A-Za-z0-9][A-Za-z0-9-]{1,28}[A-Za-z0-9]$/u,
+    "A handle, like @ana-ruiz",
+  );
 
 /** A handle as handleIndex keys it: no @, lower case. */
 export function handleKey(handle: string): string {
@@ -103,11 +110,16 @@ const outsideName = z.string().trim().min(1).max(HANDOFF_LIMITS.outsideName);
 
 /**
  * Who a handoff is to: a person on the Project, or one agent key. Kept
- * generic so a Team member is a person like any other.
+ * generic so a Team member is a person like any other. Outside the project
+ * (12/17): a Buffalo account by its handle, or anyone by a private link the
+ * asker passes on. Either way the answer is the same, so a handle never
+ * says whether its account exists.
  */
 export const handoffPartyInputSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("person"), id }).strict(),
   z.object({ kind: z.literal("agent"), keyId: id }).strict(),
+  z.object({ kind: z.literal("handle"), handle: handoffHandleSchema }).strict(),
+  z.object({ kind: z.literal("link"), name: outsideName }).strict(),
 ]);
 export type HandoffPartyInput = z.infer<typeof handoffPartyInputSchema>;
 
@@ -242,6 +254,95 @@ export const handoffConsentSchema = z
   .strict();
 export type HandoffConsent = z.infer<typeof handoffConsentSchema>;
 
+/**
+ * The rules that may open or hand back work with no person asking (12/17),
+ * each off until a team's owner (or the owner of a project in no team) turns
+ * it on. Fixed, visible and explainable: a site check failing opens "Get
+ * <site> answering again"; a handoff waiting 3 days on someone's move goes
+ * back to who asked; a project quiet for 14 days asks its owner whether to
+ * keep it going. Nothing is sent anywhere.
+ */
+export const handoffRuleIdSchema = z.enum(["site-down", "waited", "quiet"]);
+export type HandoffRuleId = z.infer<typeof handoffRuleIdSchema>;
+
+/** Which rule opened a handoff, and what it is about (one open per key). */
+export const handoffRuleTagSchema = z
+  .object({ id: handoffRuleIdSchema, key: z.string().min(1).max(200) })
+  .strict();
+export type HandoffRuleTag = z.infer<typeof handoffRuleTagSchema>;
+
+/**
+ * The kinds of ask a standing route takes, from the ask's done-when: deploys
+ * and releases, commits (on any repo, or "commit:<sourceId>" for one), the
+ * site check, a measure, a page.
+ */
+export const routeKindSchema = z
+  .string()
+  .regex(
+    /^(ship|check|measure|page|commit|commit:[A-Za-z0-9_-]{1,128})$/u,
+    'A kind: "ship", "commit", "commit:<sourceId>", "check", "measure" or "page"',
+  );
+export type RouteKind = z.infer<typeof routeKindSchema>;
+
+/** Who a standing route hands work to: a person or one agent key. */
+export const routeTargetSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("person"), id }).strict(),
+  z.object({ kind: z.literal("agent"), keyId: id }).strict(),
+]);
+export type RouteTarget = z.infer<typeof routeTargetSchema>;
+
+export const switchboardScopeSchema = z
+  .object({ kind: z.enum(["project", "team"]), id })
+  .strict();
+export type SwitchboardScope = z.infer<typeof switchboardScopeSchema>;
+
+/**
+ * A standing route: asks of one kind on a project (or every project of a
+ * team) go to one person or agent. It takes effect only once a signed-in
+ * person who owns the project (or team) confirmed it; one an agent proposed
+ * waits on that yes.
+ */
+export const handoffRouteSchema = z
+  .object({
+    id,
+    scope: switchboardScopeSchema,
+    scopeKey: z.string().min(3).max(140),
+    kind: routeKindSchema,
+    to: routeTargetSchema,
+    /** The person who confirmed it. Null: it never takes effect. */
+    confirmedBy: id.nullable(),
+    confirmedAt: iso.nullable(),
+    proposedBy: actorSchema,
+    createdAt: iso,
+    /** Who confirmed it and who it hands to (or holds the key), so deleting an account finds it. */
+    involved: z.array(id).max(3),
+  })
+  .strict();
+export type HandoffRoute = z.infer<typeof handoffRouteSchema>;
+
+/**
+ * A change to a project's rules or routes. A signed-in person who owns the
+ * project (or its team) makes it at once; an agent only asks its person,
+ * with an approval on a handoff, and never turns anything on itself.
+ */
+export const switchboardChangeSchema = z.union([
+  z.object({ rule: handoffRuleIdSchema, on: z.boolean() }).strict(),
+  z
+    .object({
+      route: z
+        .object({
+          kind: routeKindSchema,
+          to: routeTargetSchema,
+          /** project (default): this project only; team: every project in its team. */
+          scope: z.enum(["project", "team"]).default("project"),
+        })
+        .strict(),
+    })
+    .strict(),
+  z.object({ removeRoute: id }).strict(),
+]);
+export type SwitchboardChange = z.infer<typeof switchboardChangeSchema>;
+
 export const handoffSchema = z
   .object({
     id,
@@ -267,6 +368,8 @@ export const handoffSchema = z
     closedBy: handoffClosedBySchema.nullable().default(null),
     /** The source event that matched its doneWhen. */
     evidence: handoffEvidenceSchema.nullable().default(null),
+    /** The rule that opened it, when no person asked. */
+    rule: handoffRuleTagSchema.nullable().default(null),
     createdAt: iso,
     updatedAt: iso,
     /* Stored for queries; computed from the fields above on every write. */
@@ -291,8 +394,14 @@ export const handoffCreateSchema = z
     ask: z.string().trim().min(1).max(HANDOFF_LIMITS.ask),
     detail: z.string().trim().max(HANDOFF_LIMITS.detail).optional(),
     url: link.optional(),
-    to: handoffPartyInputSchema,
+    /**
+     * Who takes it. Left out, a confirmed standing route for its done-when's
+     * kind picks who; with none, an agent's ask goes to its own person.
+     */
+    to: handoffPartyInputSchema.optional(),
     needsPerson: z.boolean().default(false),
+    /** The evidence that closes it by itself: one of closers from buffalo.handoffs { projectId }. */
+    doneWhen: doneWhenSchema.optional(),
   })
   .strict();
 export type HandoffCreate = z.infer<typeof handoffCreateSchema>;
