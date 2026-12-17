@@ -134,7 +134,7 @@ function historySays(
     return "GitHub asked us to wait; tonight's read fills its twelve weeks. Nothing to do.";
   }
   if (history === "unreadable") {
-    return "GitHub doesn't show it publicly (private, renamed or misspelled), so no history is read from it.";
+    return "GitHub doesn't show it publicly (private, renamed or misspelled), so no history is read from it. If you can read it yourself, report its commits with buffalo.record (sourceId from buffalo.project) and they count for your person, marked as reported.";
   }
   return null;
 }

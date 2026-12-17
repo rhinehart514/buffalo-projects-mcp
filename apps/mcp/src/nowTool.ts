@@ -57,6 +57,48 @@ const weekRead = z.looseObject({
   applications: z.array(z.json()).default([]),
 });
 
+const fundingRead = z.looseObject({
+  programs: z
+    .array(
+      z.looseObject({
+        id: z.string(),
+        name: z.string(),
+        deadline: z.string().nullable().default(null),
+        status: z.string().optional(),
+        fit: z.string(),
+        sourceUrl: z.string().nullable().default(null),
+        submitted: z.boolean().default(false),
+      }),
+    )
+    .default([]),
+});
+
+/**
+ * The open program closing soonest that the project's facts meet and nobody
+ * on it applied to yet: its organizer's own deadline, with their page.
+ */
+function soonestOf(raw: Json | null, projectId: string): NowItem | null {
+  const programs = fundingRead.safeParse(raw).data?.programs ?? [];
+  const soonest = programs
+    .filter(
+      (program) =>
+        program.fit === "open" &&
+        program.status === "deadline" &&
+        !program.submitted &&
+        program.deadline !== null,
+    )
+    .sort((a, b) => (a.deadline ?? "").localeCompare(b.deadline ?? ""))
+    .at(0);
+  return soonest
+    ? {
+        kind: "open",
+        what: `Of the programs open to this project, ${soonest.name} closes soonest: ${soonest.deadline}, by its organizer's page`,
+        call: `buffalo.funding { projectId: "${projectId}", programId: "${soonest.id}" }`,
+        link: soonest.sourceUrl,
+      }
+    : null;
+}
+
 export interface NowWeek {
   /** Saved searches the person keeps. */
   readonly searches: number;
@@ -105,8 +147,12 @@ export function nowAnswer(input: {
   readonly portfolio: Json | null;
   readonly handoffs: Json | null;
   readonly week: Json | null;
-  /** The project the facts are about, and its record. */
-  readonly focus: { readonly id: string; readonly record: Json } | null;
+  /** The project the facts are about, its record and its funding read. */
+  readonly focus: {
+    readonly id: string;
+    readonly record: Json;
+    readonly funding?: Json | null;
+  } | null;
 }): NowAnswer {
   const rows = portfolioRead.safeParse(input.portfolio).data?.projects ?? [];
   const nameOf = new Map(rows.map((row) => [row.project.id, row.project.name]));
@@ -142,6 +188,9 @@ export function nowAnswer(input: {
       ...moves.slice(0, HANDOFF_LIMIT),
       // Handoffs are already listed for every project, so none are passed here.
       ...(focus ? nowOf(focus.id, focus.record, null) : []),
+      ...(focus ? [soonestOf(focus.funding ?? null, focus.id)] : []).filter(
+        (item) => item !== null,
+      ),
     ],
     project,
     projects: rows.length,
@@ -194,7 +243,7 @@ export function registerNowTool(server: McpServer): void {
     {
       title: "What needs you now",
       description:
-        "Call this first in a session. One short answer across everything your person has on Buffalo Projects. `now`, also as text before the JSON, in order: handoffs that are your move (each with its exact next call), what waits on your person (give them the link), then facts about one project (`project`: the one that moved most, or the projectId you pass): a repository nothing was read from, what costs its health score most, and how many funding programs are open to it. `week`: how many rows are new for the jobs and events searches they saved, how many saved things changed, and how many applications they track (null when this key may not read their week). `next` names the calls that go deeper. Facts and calls, never advice. Reads only.",
+        "Call this first in a session. One short answer across everything your person has on Buffalo Projects. `now`, also as text before the JSON, in order: handoffs that are your move (each with its exact next call), what waits on your person (give them the link), then facts about one project (`project`: the one that moved most, or the projectId you pass): a repository nothing was read from, what costs its health score most, how many funding programs are open to it, and the one closing soonest with its organizer's page. `week`: how many rows are new for the jobs and events searches they saved, how many saved things changed, and how many applications they track (null when this key may not read their week). `next` names the calls that go deeper. Facts and calls, never advice. Reads only.",
       inputSchema: schema.shape,
       annotations: { readOnlyHint: true },
     },
@@ -211,17 +260,22 @@ export function registerNowTool(server: McpServer): void {
         projectId ??
         busiestRow(portfolioRead.safeParse(portfolio).data?.projects ?? [])
           ?.project.id;
-      const record = focusId
-        ? await call(`/api/projects/${focusId}`, "read the project").catch(
-            () => null,
-          )
-        : null;
+      const [record, funding] = focusId
+        ? await Promise.all([
+            call(`/api/projects/${focusId}`, "read the project").catch(
+              () => null,
+            ),
+            call(`/api/projects/${focusId}/funding`, "read funding").catch(
+              () => null,
+            ),
+          ])
+        : [null, null];
       const answer = nowAnswer({
         site: resolveBaseUrl().replace(/\/+$/u, ""),
         portfolio,
         handoffs,
         week,
-        focus: focusId && record ? { id: focusId, record } : null,
+        focus: focusId && record ? { id: focusId, record, funding } : null,
       });
       return content(answer, `${nowSummary(answer.now)}\n${answer.next}`);
     },
