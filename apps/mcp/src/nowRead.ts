@@ -140,8 +140,8 @@ export function nowOf(
     ...(measures ? unread : []).map(
       (source): NowItem => ({
         kind: "unread",
-        what: `Nothing has been read from ${source.label} in twelve weeks: it has no commits, or it is private, which Buffalo Projects can't read yet. Its work is not counted, for or against.`,
-        call: null,
+        what: `Nothing has been read from ${source.label} in twelve weeks: it has no commits, or it is private, which Buffalo Projects can't read yet. If you can read it, report its commits and they count for your person, marked as reported.`,
+        call: `buffalo.record { projectId: "${projectId}", events: [{ clientId: <the commit's sha>, kind: "commit", title: <its first line>, at: <when it was made>, sourceId: "${source.id}" }] }`,
       }),
     ),
     ...urgent.map(
