@@ -11,6 +11,14 @@ export {
   HANDOFF_TOOL_NAMES,
 } from "./handoffTools.js";
 export type { Json } from "./hosted.js";
+export {
+  ANSWER_BUDGET,
+  busiestRow,
+  leanAgents,
+  leanPortfolio,
+  leanRecord,
+  RECENT_LIMIT,
+} from "./lean.js";
 export { WEEK_TOOL_NAMES } from "./weekTools.js";
 export { yourMoveLine } from "./yourMove.js";
 
