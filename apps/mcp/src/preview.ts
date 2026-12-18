@@ -1,0 +1,117 @@
+import type {
+  McpServer,
+  ToolCallback,
+} from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { z } from "zod";
+
+import { content } from "./format.js";
+import { call, type Json } from "./hosted.js";
+
+/**
+ * Preview (12/17): the live service has no sandbox, so every buffalo.* tool
+ * that writes takes `preview: true` and answers what it would send and who
+ * would see it, writing nothing. It lets an agent show its person a write
+ * before making it, and lets anyone try a tool without leaving a mark.
+ * A preview checks the input's shape and that the project is reachable; the
+ * record's own rules run only on the real call.
+ */
+
+const PREVIEW_HELP =
+  "true: write nothing. Answers what this call would send and who would see it, so you can show your person first. Call again without it to write.";
+
+const inputFields = z.record(z.string(), z.instanceof(z.ZodType));
+const argsSchema = z.record(z.string(), z.json());
+const projectRead = z.looseObject({
+  project: z.looseObject({ name: z.string() }).optional(),
+  people: z
+    .record(z.string(), z.looseObject({ name: z.string().nullish() }))
+    .default({}),
+});
+
+export interface Preview {
+  readonly preview: true;
+  readonly wrote: false;
+  readonly tool: string;
+  /** The input this call would send, as given. */
+  readonly would: Json;
+  /** Who would see what it writes. */
+  readonly seenBy: string;
+}
+
+/** Who sees a write: the project's people by name when it names a project. */
+export async function seenBy(projectId: Json | undefined): Promise<string> {
+  const id = z.string().safeParse(projectId).data;
+  if (!id) {
+    return "Your person, and the people on whatever project or team it lands on, with their agents. Attributed to this key. Nothing here is public.";
+  }
+  const read = projectRead.parse(
+    await call(`/api/projects/${encodeURIComponent(id)}`, "read the project"),
+  );
+  const names = Object.values(read.people).flatMap((person) =>
+    person.name ? [person.name] : [],
+  );
+  const who = names.length
+    ? names.join(", ")
+    : "the people on the project";
+  return `On ${read.project?.name ?? id}: ${who}, and their agents. Attributed to this key. Nothing here is public.`;
+}
+
+export function previewText(preview: Preview): string {
+  return `Preview only, nothing was written. ${preview.tool} would send what is in \`would\`. Seen by: ${preview.seenBy} Call again without preview to write it.`;
+}
+
+/** Adds `preview` to every writing buffalo.* tool registered after this on `server`. */
+export function withPreview(server: McpServer): void {
+  const register = server.registerTool.bind(server);
+  const wrapped: McpServer["registerTool"] = (name, config, callback) => {
+    const fields = inputFields.safeParse(config.inputSchema).data;
+    if (
+      !name.startsWith("buffalo.") ||
+      config.annotations?.readOnlyHint !== false ||
+      !fields
+    ) {
+      return register(name, config, callback);
+    }
+    const input = z.object(fields).strict();
+    const forward: ToolCallback<z.ZodObject> = async (rawArgs, extra) => {
+      const { preview, ...args } = argsSchema.parse(rawArgs);
+      if (preview !== true) {
+        // SAFETY: the SDK calls a tool that takes input with (args, extra);
+        // `args` is that input without the preview flag the tool never sees.
+        return (callback as ToolCallback<z.ZodObject>)(args, extra);
+      }
+      const checked = input.safeParse(args);
+      if (!checked.success) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: "text",
+              text: `Preview: this input would be refused. ${z.prettifyError(checked.error)}`,
+            },
+          ],
+        } satisfies CallToolResult;
+      }
+      const answer: Preview = {
+        preview: true,
+        wrote: false,
+        tool: name,
+        would: args,
+        seenBy: await seenBy(args["projectId"]),
+      };
+      return content(answer, previewText(answer));
+    };
+    // SAFETY: `forward` takes and returns exactly what `callback` does.
+    const handler = forward as typeof callback;
+    // The same config with one more optional input field.
+    const withFlag = Object.assign({}, config, {
+      inputSchema: {
+        ...fields,
+        preview: z.boolean().optional().describe(PREVIEW_HELP),
+      },
+    });
+    return register(name, withFlag, handler);
+  };
+  server.registerTool = wrapped;
+}

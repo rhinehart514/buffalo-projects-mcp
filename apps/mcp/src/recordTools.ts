@@ -15,6 +15,8 @@ import { registerHandoffTools } from "./handoffTools.js";
 import { call, jsonSchema, projectIdInputSchema, type Json } from "./hosted.js";
 import { busiestRow, leanAgents, leanPortfolio, leanRecord } from "./lean.js";
 import { nowItemSchema, nowOf, nowSummary } from "./nowRead.js";
+import { registerAccountTool } from "./accountTool.js";
+import { withPreview } from "./preview.js";
 import { registerNowTool } from "./nowTool.js";
 import { registerOnboardTool } from "./onboardTool.js";
 import { registerStartTool } from "./startTool.js";
@@ -182,6 +184,7 @@ export function registerRecordTools(
   if (options.waitingCount) {
     withYourMove(server, options.waitingCount);
   }
+  withPreview(server);
   register(server, {
     name: "buffalo.project",
     title: "Read your projects, or one project",
@@ -380,6 +383,7 @@ export function registerRecordTools(
   registerTeamTools(server, options.projectsAppUri);
   registerWeekTools(server);
   registerNowTool(server);
+  registerAccountTool(server);
 }
 
 function registerUpdateTool(server: McpServer): void {

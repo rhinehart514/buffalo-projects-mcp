@@ -24,16 +24,23 @@ const APPLICATIONS_NAMED = 3;
 
 export const goalSchema = z.object({
   /** What it was read from. */
-  from: z.enum(["handoff", "stage", "program", "applications"]),
+  from: z.enum(["handoff", "focus", "stage", "program", "applications"]),
   goal: z.string(),
   /** The project it is on; null for something about the person's week. */
   project: z.string().nullable(),
   /**
    * yours: this agent can act now. your-person: a person has to.
+   * an-agent: an agent said in the last half hour that it is on this now.
    * a-source: it moves when a connected source shows it. someone-else: it
    * waits on whoever was asked.
    */
-  turn: z.enum(["yours", "your-person", "a-source", "someone-else"]),
+  turn: z.enum([
+    "yours",
+    "your-person",
+    "an-agent",
+    "a-source",
+    "someone-else",
+  ]),
   /** What is still missing, as the record states it. */
   left: z.array(z.string()),
   /** What closes it; null when whoever asked closes it by hand. */
@@ -93,6 +100,18 @@ const handoffsRead = z.looseObject({
 
 const recordRead = z.looseObject({
   project: z.looseObject({ name: z.string() }).optional(),
+  recent: z
+    .array(
+      z.looseObject({
+        kind: z.string(),
+        title: z.string().default(""),
+        at: z.string(),
+        actor: z
+          .looseObject({ kind: z.string(), label: z.string().optional() })
+          .optional(),
+      }),
+    )
+    .default([]),
   state: z
     .looseObject({
       nextStage: z
@@ -196,6 +215,45 @@ function stageGoal(
   };
 }
 
+/** A focus line is what an agent is doing now; it lapses after this long. */
+const FOCUS_MS = 30 * 60_000;
+
+/**
+ * What an agent said it is working on in the last half hour, newest per
+ * agent: the person's other agents see it and don't start the same thing.
+ */
+function focusGoals(project: string | null, raw: Json, now: Date): Goal[] {
+  const after = new Date(now.getTime() - FOCUS_MS).toISOString();
+  const newest = new Map<string, string>();
+  for (const event of recordRead.safeParse(raw).data?.recent ?? []) {
+    const who = event.actor?.kind === "agent" ? event.actor.label : undefined;
+    if (
+      event.kind !== "focus" ||
+      !who ||
+      !event.title ||
+      event.at < after ||
+      newest.has(who)
+    ) {
+      continue;
+    }
+    newest.set(who, event.title);
+  }
+  return [...newest].map(
+    ([who, title]): Goal => ({
+      from: "focus",
+      goal: `${title} (${who} is on it)`,
+      project,
+      turn: "an-agent",
+      left: [],
+      closes:
+        "It lapses half an hour after it was said; the work shows when its source is read",
+      by: null,
+      call: null,
+      link: null,
+    }),
+  );
+}
+
 const dated = (program: Program) =>
   program.status === "deadline" &&
   !program.submitted &&
@@ -281,6 +339,7 @@ function applicationsGoal(raw: Json | null): Goal | null {
 const TURN_ORDER: Goal["turn"][] = [
   "yours",
   "your-person",
+  "an-agent",
   "a-source",
   "someone-else",
 ];
@@ -304,6 +363,7 @@ export function goalsOf(input: {
   } | null;
   /** Project names by id, for a handoff read that carries only the id. */
   readonly names?: ReadonlyMap<string, string>;
+  readonly at?: Date;
 }): Goal[] {
   const { focus } = input;
   const names = input.names ?? new Map<string, string>();
@@ -316,6 +376,7 @@ export function goalsOf(input: {
   const applications = applicationsGoal(input.week);
   return [
     ...handoffGoals(input.handoffs, names),
+    ...(focus ? focusGoals(name, focus.record, input.at ?? new Date()) : []),
     ...(stage ? [stage] : []),
     ...(focus ? programGoals(focus.id, name, focus.funding ?? null) : []),
     ...(applications ? [applications] : []),
@@ -342,6 +403,7 @@ export function doneOf(handoffs: Json | null, now: Date): Done[] {
 const TURN_WORDS: Record<Goal["turn"], string> = {
   yours: "your move",
   "your-person": "your person's move",
+  "an-agent": "an agent is on it now",
   "a-source": "moves when a source shows it",
   "someone-else": "waits on who was asked",
 };
