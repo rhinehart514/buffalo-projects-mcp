@@ -22,13 +22,13 @@ import { call, projectIdInputSchema, type Json } from "./hosted.js";
 export const HANDOFF_TOOL_NAMES = [
   "buffalo.handoffs",
   "buffalo.handoff",
-  "buffalo.handoff_state",
   "buffalo.handoff_rules",
 ] as const;
 
 export const HANDOFF_PROMPT_NAME = "hand_off_work";
 
 const STATES = handoffStateSchema.options.join(", ");
+const MOVES = handoffStateSchema.exclude(["submitted"]).options.join(", ");
 
 const handoffIdSchema = z
   .string()
@@ -206,58 +206,71 @@ Lists carry each handoff's lastMove and moves (how many) in place of history.`,
   server.registerTool(
     "buffalo.handoff",
     {
-      title: "Hand off work on a project",
-      description:
-        'Hand work on a project to a person or an agent on it, or to someone outside it. Get the to value from canHandTo in buffalo.handoffs { projectId }: { kind: "person", id } or { kind: "agent", keyId }. Leave to out to let a standing route a person confirmed for the done-when\'s kind pick who; with none, it goes to your person. Outside the project: { kind: "handle", handle } (a Buffalo Projects account by its handle) or { kind: "link", name } (anyone): the answer\'s outsideLink is a private page, shown only in this answer (and again on a retry with the same clientId), that your person passes on themselves; nothing is sent, and the answer is the same whether or not a handle has an account (if it does, it also waits in their Needs you). Someone outside sees only the ask, detail, url, done-when and moves, never the project. ask says what is wanted in a line; detail and url are optional. doneWhen (optional, one of closers from buffalo.handoffs { projectId }): the evidence a project source writes that closes it by itself, such as a commit whose title contains some text, a deploy or release, the site check passing, a measure reaching a value, or a page answering; typed events never close it. Set needsPerson when the last step is a person\'s to allow (publishing, sending, applying): then it is finished only after a person approves, and matching evidence asks them to confirm instead. Give a clientId you would reuse on retry: sending it again returns the first. It starts submitted, attributed to this key; the answer\'s next and link say what happens now. You never publish or send on anyone\'s behalf without a person\'s approval.',
-      inputSchema: {
-        projectId: projectIdInputSchema,
-        ...handoffCreateSchema.shape,
-      },
-      annotations: {
-        readOnlyHint: false,
-        destructiveHint: false,
-        idempotentHint: true,
-      },
-      _meta,
-    },
-    async ({ projectId, ...input }) =>
-      withNext(
-        await call(
-          `/api/projects/${encodeURIComponent(projectId)}/handoffs`,
-          "hand off work",
-          { method: "POST", body: JSON.stringify(input) },
-        ),
-      ),
-  );
-  server.registerTool(
-    "buffalo.handoff_state",
-    {
-      title: "Move a handoff",
-      description: `Move a handoff you asked for or that is handed to this key; the answer's next says what comes after.
+      title: "Hand off work, or move a handoff",
+      description: `Two uses, by whether you pass handoffId.
+Without handoffId, hand work on a project to a person or an agent on it, or to someone outside it (needs clientId and ask). Get the to value from canHandTo in buffalo.handoffs { projectId }: { kind: "person", id } or { kind: "agent", keyId }. Leave to out to let a standing route a person confirmed for the done-when's kind pick who; with none, it goes to your person. Outside the project: { kind: "handle", handle } (a Buffalo Projects account by its handle) or { kind: "link", name } (anyone): the answer's outsideLink is a private page, shown only in this answer (and again on a retry with the same clientId), that your person passes on themselves; nothing is sent, and the answer is the same whether or not a handle has an account (if it does, it also waits in their Needs you). Someone outside sees only the ask, detail, url, done-when and moves, never the project. ask says what is wanted in a line; detail and url are optional. doneWhen (optional, one of closers from buffalo.handoffs { projectId }): the evidence a project source writes that closes it by itself, such as a commit whose title contains some text, a deploy or release, the site check passing, a measure reaching a value, or a page answering; typed events never close it. Set needsPerson when the last step is a person's to allow (publishing, sending, applying): then it is finished only after a person approves, and matching evidence asks them to confirm instead. Give a clientId you would reuse on retry: sending it again returns the first. It starts submitted, attributed to this key.
+With handoffId and state, move a handoff you asked for or that is handed to this key.
 - Handed to you: working (take it), input-required with message (ask a question), input-required with consent { ask } (a step a person must allow: publish, send, apply; include artifacts so they see what is ready), completed with artifacts (links to evidence of what you made), failed with message (why you can't).
 - You asked: working with message (answer its question), completed (accept), canceled.
 - Handed to your person from outside their projects (outside: true): working, input-required with message, completed with artifacts (a link is required), or failed to decline.
-Only a signed-in person approves consent, at the handoff's link; you cannot. Once approved, do the step and mark it completed. A finished handoff stays finished; completing one writes "Done: <ask>" on its project's record and a delivered line for whoever did it.`,
+Only a signed-in person approves consent, at the handoff's link; you cannot. Once approved, do the step and mark it completed. A finished handoff stays finished; completing one writes "Done: <ask>" on its project's record and a delivered line for whoever did it.
+Either way the answer's next and link say what happens now. You never publish or send on anyone's behalf without a person's approval.`,
       inputSchema: {
         projectId: projectIdInputSchema,
-        handoffId: handoffIdSchema,
-        ...handoffUpdateSchema.shape,
+        handoffId: handoffIdSchema
+          .describe(
+            "Pass it to move that handoff (with state); leave it out to hand off new work.",
+          )
+          .optional(),
+        ...handoffCreateSchema.partial().shape,
+        ...handoffUpdateSchema.partial().shape,
       },
       annotations: {
         readOnlyHint: false,
         destructiveHint: false,
+        // Handing off with the same clientId returns the first; a move is not repeatable.
         idempotentHint: false,
       },
       _meta,
     },
-    async ({ projectId, handoffId, ...update }) =>
-      withNext(
-        await call(
-          `/api/projects/${encodeURIComponent(projectId)}/handoffs/${encodeURIComponent(handoffId)}`,
-          "move the handoff",
-          { method: "PATCH", body: JSON.stringify(update) },
-        ),
-      ),
+    async ({ projectId, handoffId, state, message, artifacts, consent, ...ask }) => {
+      const project = `/api/projects/${encodeURIComponent(projectId)}/handoffs`;
+      if (handoffId) {
+        const update = handoffUpdateSchema.safeParse({
+          state,
+          message,
+          artifacts,
+          consent,
+        });
+        const handsOff = [ask.clientId, ask.ask, ask.to, ask.doneWhen].some(
+          (value) => value !== undefined,
+        );
+        if (!update.success || handsOff) {
+          throw new Error(
+            `To move a handoff pass projectId, handoffId and state (${MOVES}), with message, artifacts or consent; ask, to and doneWhen are for handing off new work, without handoffId.`,
+          );
+        }
+        return withNext(
+          await call(
+            `${project}/${encodeURIComponent(handoffId)}`,
+            "move the handoff",
+            { method: "PATCH", body: JSON.stringify(update.data) },
+          ),
+        );
+      }
+      const create = handoffCreateSchema.safeParse(ask);
+      if (!create.success || state || message || artifacts || consent) {
+        throw new Error(
+          "To hand off new work pass projectId, clientId and ask (with to, detail, url, doneWhen or needsPerson). To move one that exists, pass its handoffId and state.",
+        );
+      }
+      return withNext(
+        await call(project, "hand off work", {
+          method: "POST",
+          body: JSON.stringify(create.data),
+        }),
+      );
+    },
   );
   server.registerTool(
     "buffalo.handoff_rules",
@@ -359,7 +372,7 @@ export function handoffPromptText(ask?: string, projectId?: string): string {
       ];
   return [
     ...lines,
-    "Working a handoff handed to you: take it (buffalo.handoff_state state working), do the work, then completed with artifacts linking evidence of what you made, never a claim without a link. A question: input-required with message. A step a person must allow (publishing, sending, applying): input-required with consent { ask } and artifacts, then give the person the link; they approve in one tap. Read it again (buffalo.handoffs { handoffId }) until consent.status is approved or declined. You never approve for them.",
+    "Working a handoff handed to you: take it (buffalo.handoff { projectId, handoffId, state: \"working\" }), do the work, then completed with artifacts linking evidence of what you made, never a claim without a link. A question: input-required with message. A step a person must allow (publishing, sending, applying): input-required with consent { ask } and artifacts, then give the person the link; they approve in one tap. Read it again (buffalo.handoffs { handoffId }) until consent.status is approved or declined. You never approve for them.",
     "Every answer's next says the exact call to make. To check back later, call buffalo.handoffs { since: the cursor you got }.",
   ].join("\n");
 }

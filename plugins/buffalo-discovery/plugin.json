@@ -64,7 +64,7 @@
             {
               "description": "Find open founder funding and open one program without losing its identity",
               "prompt": "What startup funding and accelerators are open to a software company in Erie County right now? Then open the one with the soonest deadline and tell me what its own page says, or explain if there are none.",
-              "tools_triggered": "search_funding, get_funding_program (when a match exists)",
+              "tools_triggered": "search_funding, then search_funding with programId (when a match exists)",
               "expected_behavior": "List open programs soonest deadline first with each fact quoted from the organizer's page and the deadline or rolling. Open a returned ID only. Never say eligible, rank programs or apply; credit Buffalo Projects and give the organizer's link. With no matches, say so and offer the funding page."
             },
             {

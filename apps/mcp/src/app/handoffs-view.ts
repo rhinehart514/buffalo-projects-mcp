@@ -1,6 +1,6 @@
 /**
  * Handoffs, drawn in the chat when an agent reads or moves them
- * (buffalo.handoffs, buffalo.handoff, buffalo.handoff_state): what needs the
+ * (buffalo.handoffs, buffalo.handoff): what needs the
  * person, what is their agent's move, what they wait on, one handoff's whole
  * story, and handing off new work on a project.
  *
@@ -392,7 +392,7 @@ export function handoffViews(kit: HandoffKit) {
   ): Promise<void> {
     send.disabled = true;
     send.textContent = "Sending…";
-    const done = await call("buffalo.handoff_state", {
+    const done = await call("buffalo.handoff", {
       projectId: handoff.projectId,
       handoffId: handoff.id,
       state: "working",
