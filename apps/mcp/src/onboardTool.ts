@@ -457,13 +457,18 @@ export function registerOnboardTool(server: McpServer, appUri?: string): void {
             : candidate;
       });
       const steps = onboardSteps(plan, sorted, aside);
-      return content({
-        ...plan,
-        candidates: sorted,
-        leftovers: leftovers(plan.projects),
-        steps,
-        next: nextOf(plan, steps),
-      });
+      const next = nextOf(plan, steps);
+      // The plain line first: a host that draws no card shows it, not JSON.
+      return content(
+        {
+          ...plan,
+          candidates: sorted,
+          leftovers: leftovers(plan.projects),
+          steps,
+          next,
+        },
+        next,
+      );
     },
   );
 }

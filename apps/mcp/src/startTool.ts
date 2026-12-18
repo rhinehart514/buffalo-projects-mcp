@@ -136,6 +136,9 @@ function historySays(
   if (history === "unreadable") {
     return "GitHub doesn't show it publicly (private, renamed or misspelled), so no history is read from it. If you can read it yourself, report its commits with buffalo.record (sourceId from buffalo.project) and they count for your person, marked as reported.";
   }
+  if (confirm) {
+    return `Read, and private to your person. Not shown to be theirs yet, so it counts for them alone and holds no address: they sign in to Buffalo Projects with the GitHub account it sits under, or add ${confirm.code} to ${confirm.place} on ${confirm.service} (gh repo edit --description, with their yes), then you attach it again with buffalo.attach to check. Nothing waits on this.`;
+  }
   return null;
 }
 
@@ -168,7 +171,7 @@ export function registerStartTool(server: McpServer): void {
     "buffalo.start",
     {
       title: "Start projects",
-      description: `Bring your person's projects into Buffalo Projects: up to ${START_MAX} per call, each with a name, one line, and optionally its GitHub repo and site, attached and read now so its charts (twelve weeks of commits, releases and deploys) fill today. Call buffalo.onboard first: it says which of their repos and sites are new, and start only the ones your person picked from that list, never your own pick, and never a sample or test project to see if it works. Each project is private and owned by your person; nothing becomes public. Idempotent by clientId. A repo already on one of their projects returns that project (started: false); one on anyone else's project is refused. If remaining is not empty, call again. You cannot publish or change a project's ownership or status.`,
+      description: `Bring your person's projects into Buffalo Projects: up to ${START_MAX} per call, each with a name, one line, and optionally its GitHub repo and site, attached and read now so its charts (twelve weeks of commits, releases and deploys) fill today. Call buffalo.onboard first: it says which of their repos and sites are new, and start only the ones your person picked from that list, never your own pick, and never a sample or test project to see if it works. Each project is private and owned by your person; nothing becomes public. Idempotent by clientId. A repo already on one of their projects returns that project (started: false); one another project has shown to be its own is refused. A repo your person did not sign in to GitHub as the owner of is still read, and its sources entry says what shows it is theirs. If remaining is not empty, call again. You cannot publish or change a project's ownership or status.`,
       inputSchema: {
         projects: z.array(startItemSchema).min(1).max(START_MAX),
       },
@@ -218,11 +221,9 @@ export function registerStartTool(server: McpServer): void {
           });
         }
       }
-      return content({
-        results: outcomes,
-        remaining,
-        next: nextStep(outcomes, remaining),
-      });
+      const next = nextStep(outcomes, remaining);
+      // The plain line first: a host that draws no card shows it, not JSON.
+      return content({ results: outcomes, remaining, next }, next || undefined);
     },
   );
 }

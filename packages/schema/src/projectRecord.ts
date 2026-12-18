@@ -313,6 +313,9 @@ export const recordSourceSchema = z
      * An outside service's page (a channel, package, store, events page or
      * campaign) not confirmed yet (12/15): it holds no address and nothing is
      * read until the code shows on the page itself. Absent once confirmed.
+     * A GitHub repository its person isn't shown to own carries one too
+     * (12/18): it holds no address and counts for its own people only, but
+     * it is read while it waits.
      */
     proof: z
       .object({ code: z.string().regex(/^bp-[a-z0-9]{6}$/u), askedAt: iso })
