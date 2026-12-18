@@ -4,20 +4,27 @@ import { z } from "zod";
 import { resolveBaseUrl } from "./context.js";
 import { content } from "./format.js";
 import { call, projectIdInputSchema, type Json } from "./hosted.js";
+import {
+  doneOf,
+  GOAL_LIMIT,
+  goalsOf,
+  goalsSummary,
+  soonestUnknown,
+  type Done,
+  type Goal,
+} from "./goals.js";
 import { busiestRow } from "./lean.js";
 import { nowOf, nowSummary, type NowItem } from "./nowRead.js";
 
 /**
- * buffalo.now: the first call of a session, small enough to hold. What waits
- * on this agent and its person across every project, the facts about the
- * project that moved most, and what is new in the person's week. It composes
- * reads the other tools already make and writes nothing.
+ * buffalo.now: the first call of a session, small enough to hold. The goals
+ * in play across everything its person has (goals.ts), what got done
+ * lately, the facts about the project that moved most, and what is new in
+ * the person's week. It composes reads the other tools already make and
+ * writes nothing.
  */
 
 export const NOW_TOOL_NAMES = ["buffalo.now"] as const;
-
-/** Handoffs listed before the answer says how many more there are. */
-const HANDOFF_LIMIT = 5;
 
 const portfolioRead = z.looseObject({
   projects: z
@@ -30,18 +37,6 @@ const portfolioRead = z.looseObject({
       }),
     )
     .default([]),
-});
-
-const handoffRead = z.looseObject({
-  projectId: z.string().optional(),
-  ask: z.string().optional(),
-  next: z.string().optional(),
-  link: z.string().optional(),
-});
-
-const handoffsRead = z.looseObject({
-  waiting: z.array(handoffRead).default([]),
-  forYourPerson: z.array(handoffRead).default([]),
 });
 
 const weekRead = z.looseObject({
@@ -57,44 +52,18 @@ const weekRead = z.looseObject({
   applications: z.array(z.json()).default([]),
 });
 
-const fundingRead = z.looseObject({
-  programs: z
-    .array(
-      z.looseObject({
-        id: z.string(),
-        name: z.string(),
-        deadline: z.string().nullable().default(null),
-        status: z.string().optional(),
-        fit: z.string(),
-        sourceUrl: z.string().nullable().default(null),
-        submitted: z.boolean().default(false),
-      }),
-    )
-    .default([]),
-});
-
 /**
- * The open program closing soonest that the project's facts meet and nobody
- * on it applied to yet: its organizer's own deadline, with their page.
+ * A dated program whose rules wait on a company fact nobody answered: a fact,
+ * since nothing says yet that the project may apply.
  */
-function soonestOf(raw: Json | null, projectId: string): NowItem | null {
-  const programs = fundingRead.safeParse(raw).data?.programs ?? [];
-  const soonest = programs
-    .filter(
-      (program) =>
-        program.fit === "open" &&
-        program.status === "deadline" &&
-        !program.submitted &&
-        program.deadline !== null,
-    )
-    .sort((a, b) => (a.deadline ?? "").localeCompare(b.deadline ?? ""))
-    .at(0);
-  return soonest
+function waitsOnFacts(raw: Json | null, projectId: string): NowItem | null {
+  const program = soonestUnknown(raw);
+  return program
     ? {
         kind: "open",
-        what: `Of the programs open to this project, ${soonest.name} closes soonest: ${soonest.deadline}, by its organizer's page`,
-        call: `buffalo.funding { projectId: "${projectId}", programId: "${soonest.id}" }`,
-        link: soonest.sourceUrl,
+        what: `${program.name} closes ${program.deadline}; whether its stated rules admit this project waits on company facts nobody has answered`,
+        call: `buffalo.funding { projectId: "${projectId}", programId: "${program.id}" }`,
+        link: program.sourceUrl,
       }
     : null;
 }
@@ -111,6 +80,11 @@ export interface NowWeek {
 }
 
 export interface NowAnswer {
+  /** What their person is trying to get done, read from the record. */
+  readonly goals: readonly Goal[];
+  /** What they and their agents finished in the last two weeks. */
+  readonly done: readonly Done[];
+  /** Facts about the focus project that are not goals. */
   readonly now: readonly NowItem[];
   /** The project the facts in `now` are about; null with no project. */
   readonly project: { readonly id: string; readonly name: string } | null;
@@ -138,9 +112,9 @@ function weekOf(raw: Json | null): NowWeek | null {
 }
 
 /**
- * The first answer, from reads already made: every handoff that is this
- * agent's move or its person's (any project), then the focus project's own
- * facts. Pure, so the protocol test reads it without a network.
+ * The first answer, from reads already made: the goals in play on every
+ * project, what got done lately, then the focus project's own facts. Pure,
+ * so the protocol test reads it without a network.
  */
 export function nowAnswer(input: {
   readonly site: string;
@@ -153,42 +127,23 @@ export function nowAnswer(input: {
     readonly record: Json;
     readonly funding?: Json | null;
   } | null;
+  readonly at?: Date;
 }): NowAnswer {
   const rows = portfolioRead.safeParse(input.portfolio).data?.projects ?? [];
   const nameOf = new Map(rows.map((row) => [row.project.id, row.project.name]));
-  const on = (projectId: string | undefined) => {
-    const name = nameOf.get(projectId ?? "");
-    return name ? ` (${name})` : "";
-  };
-  const read = handoffsRead.safeParse(input.handoffs).data;
-  const moves = [
-    ...(read?.waiting ?? []).map(
-      (item): NowItem => ({
-        kind: "your-move",
-        what: `${item.ask ?? "A handoff"}${on(item.projectId)}`,
-        call: item.next ?? null,
-      }),
-    ),
-    ...(read?.forYourPerson ?? []).map(
-      (item): NowItem => ({
-        kind: "your-person",
-        what: `${item.ask ?? "A handoff"}${on(item.projectId)}`,
-        call: null,
-        link: item.link ?? null,
-      }),
-    ),
-  ];
+  const goals = goalsOf({ ...input, names: nameOf });
   const focus = input.focus;
   const week = weekOf(input.week);
   const project = focus
     ? { id: focus.id, name: nameOf.get(focus.id) ?? focus.id }
     : null;
   return {
+    goals: goals.slice(0, GOAL_LIMIT),
+    done: doneOf(input.handoffs, input.at ?? new Date()),
     now: [
-      ...moves.slice(0, HANDOFF_LIMIT),
-      // Handoffs are already listed for every project, so none are passed here.
+      // Handoffs are goals, so none are passed here.
       ...(focus ? nowOf(focus.id, focus.record, null) : []),
-      ...(focus ? [soonestOf(focus.funding ?? null, focus.id)] : []).filter(
+      ...(focus ? [waitsOnFacts(focus.funding ?? null, focus.id)] : []).filter(
         (item) => item !== null,
       ),
     ],
@@ -198,7 +153,7 @@ export function nowAnswer(input: {
     next: nextOf({
       site: input.site,
       project,
-      more: moves.length - HANDOFF_LIMIT,
+      more: goals.length - GOAL_LIMIT,
       week,
     }),
   };
@@ -213,7 +168,7 @@ function nextOf(input: {
   const { project, week } = input;
   const lines = [
     input.more > 0
-      ? `${input.more} more handoffs wait: buffalo.handoffs.`
+      ? `${input.more} more goals are in play: buffalo.handoffs lists every handoff.`
       : null,
     project
       ? `The facts above are about ${project.name}: buffalo.project { projectId: "${project.id}" } reads its record, and buffalo.project with no arguments lists the rest.`
@@ -243,7 +198,7 @@ export function registerNowTool(server: McpServer): void {
     {
       title: "What needs you now",
       description:
-        "Call this first in a session. One short answer across everything your person has on Buffalo Projects. `now`, also as text before the JSON, in order: handoffs that are your move (each with its exact next call), what waits on your person (give them the link), then facts about one project (`project`: the one that moved most, or the projectId you pass): a repository nothing was read from, what holds it back most, how many funding programs are open to it, and the one closing soonest with its organizer's page. `week`: how many rows are new for the jobs and events searches they saved, how many saved things changed, and how many applications they track (null when this key may not read their week). `next` names the calls that go deeper. Facts and calls, never advice. Reads only.",
+        "Call this first in a session. One short answer across everything your person has on Buffalo Projects, also as text before the JSON. `goals`: what they are trying to get done, read from their record and never typed in as a goal: each open handoff, the next Stage of one project (`project`: the one that moved most, or the projectId you pass), each open program with a deadline its facts meet, and the applications they track. Every goal says whose `turn` it is (yours: act with `call` now; your-person: give them `link`; a-source: it moves when a connected source shows it; someone-else), what is `left`, what `closes` it and the date it is due `by`. Dated goals come first. Work the ones that are yours; most close themselves when a source shows the work. Your person changes a goal by changing what it is read from, never here. `done`: what they and their agents finished in the last two weeks, `shown` true when a source's evidence closed it. `now`: facts about that project that are not goals: a repository nothing was read from, what holds it back most, how many funding programs are open to it. `week`: how many rows are new for the jobs and events searches they saved, how many saved things changed, and how many applications they track (null when this key may not read their week). `next` names the calls that go deeper. Facts and calls, never advice. Reads only.",
       inputSchema: schema.shape,
       annotations: { readOnlyHint: true },
     },
@@ -277,7 +232,14 @@ export function registerNowTool(server: McpServer): void {
         week,
         focus: focusId && record ? { id: focusId, record, funding } : null,
       });
-      return content(answer, `${nowSummary(answer.now)}\n${answer.next}`);
+      return content(
+        answer,
+        [
+          goalsSummary(answer.goals, answer.done),
+          ...(answer.now.length ? [nowSummary(answer.now)] : []),
+          answer.next,
+        ].join("\n"),
+      );
     },
   );
 }

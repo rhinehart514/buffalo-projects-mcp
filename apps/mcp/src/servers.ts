@@ -22,6 +22,7 @@ export {
 export { WEEK_TOOL_NAMES } from "./weekTools.js";
 export { NOW_TOOL_NAMES, nowAnswer } from "./nowTool.js";
 export { nowOf } from "./nowRead.js";
+export { doneOf, goalsOf, goalsSummary, GOAL_LIMIT } from "./goals.js";
 export { yourMoveLine } from "./yourMove.js";
 
 /**
@@ -34,7 +35,9 @@ export const LIVE_SERVICE =
 export const RECORD_INSTRUCTIONS = [
   "Buffalo Projects: your person's own projects and account, kept true from evidence (commits, deploys, site checks, payments), and what is open to them in Western New York.",
   "",
-  "First calls, in order:",
+  "Start every session with buffalo.now: the goals in play (open handoffs, the next Stage, program deadlines, tracked applications), whose turn each is and what closes it. Work the ones that are yours. Goals are read from the record, never typed in, and most close themselves when a source shows the work.",
+  "",
+  "Then, as you need them:",
   "1. buffalo.project with no projectId: every project you can reach. projects[].project.id is the projectId the other tools take; its next field says what to call after it.",
   "   To bring your person's projects in or set up their team, call buffalo.onboard first with the repos and sites you found: it writes nothing and says which are new. Show your person the new ones, call buffalo.start with only the ones they pick (each private to them, its repo's twelve weeks read now), then the team step it names (buffalo.team_ask: start a team, join one with a link, or put their projects in theirs).",
   "2. buffalo.project { projectId }: the record, what moves its Stage next and the owners' notes.",
