@@ -71,7 +71,6 @@ const PortfolioSchema = z.looseObject({
 const NowSchema = z.looseObject({
   kind: z.string(),
   what: z.string(),
-  points: z.number().nullish(),
   link: text,
 });
 const OneSchema = z.looseObject({
@@ -83,13 +82,7 @@ const OneSchema = z.looseObject({
       .looseObject({
         focus: text,
         weekEvents: z.array(z.number()).nullish(),
-        health: z
-          .looseObject({
-            score: z.number().nullish(),
-            weeks: z.array(z.number().nullable()).nullish(),
-            funding: z.looseObject({ meets: z.number() }).nullish(),
-          })
-          .nullish(),
+        funding: z.looseObject({ meets: z.number() }).nullish(),
       })
       .nullish(),
   }),
@@ -118,16 +111,7 @@ const TeamRowSchema = z.looseObject({
   focus: text,
   quiet: z.boolean().nullish(),
   stage: text,
-  health: z
-    .looseObject({
-      score: z.number().nullish(),
-      urgent: z
-        .array(
-          z.looseObject({ fact: z.string(), points: z.number().nullish() }),
-        )
-        .nullish(),
-    })
-    .nullish(),
+  holding: z.array(z.string()).nullish(),
   weekDays: z.array(z.number()).nullish(),
   cells: z.record(z.string(), CellSchema).default({}),
 });
@@ -503,7 +487,6 @@ export function startProjectsApp(): App {
     readonly quiet: boolean;
     readonly strip: readonly number[];
     readonly stripLabel: (moved: number, of: number) => string;
-    readonly score?: number | null | undefined;
     readonly waiting?: number;
     readonly from: Place;
     readonly extra?: HTMLElement | null;
@@ -532,18 +515,6 @@ export function startProjectsApp(): App {
         input.stripLabel(daysMoved(input.strip), input.strip.length),
       ),
     );
-    if (input.score !== undefined) {
-      const score = node("span", "score");
-      score.append(
-        node(
-          "span",
-          "",
-          input.score === null ? "—" : String(Math.round(input.score)),
-        ),
-        node("span", "score-label", "health"),
-      );
-      side.append(score);
-    }
     button.append(body, side);
     button.setAttribute("aria-label", `Open ${input.name}`);
     button.addEventListener(
@@ -568,22 +539,8 @@ export function startProjectsApp(): App {
     head.querySelector("h1")!.append(stageChip(state?.stage));
     nodes.push(head);
 
-    const score = measures?.health?.score;
     const weeks = measures?.weekEvents ?? [];
     const stats = node("section", "stats");
-    const health = node("div", "stat");
-    health.append(
-      node("span", "label", "Health"),
-      node(
-        "span",
-        "number",
-        score === null || score === undefined ? "—" : String(Math.round(score)),
-      ),
-    );
-    if (measures?.health?.weeks?.length)
-      health.append(
-        bars(measures.health.weeks, "Health score, last twelve weeks"),
-      );
     const activity = node("div", "stat");
     activity.append(
       node("span", "label", "Weeks it moved, of 12"),
@@ -593,7 +550,7 @@ export function startProjectsApp(): App {
         `Moved in ${daysMoved(weeks)} of the last ${weeks.length} weeks`,
       ),
     );
-    stats.append(health, activity);
+    stats.append(activity);
     nodes.push(stats);
     if (measures?.focus) nodes.push(node("p", "focus", measures.focus));
     nodes.push(
@@ -602,7 +559,7 @@ export function startProjectsApp(): App {
         draw: () => renderOne(data),
       }),
     );
-    const meets = measures?.health?.funding?.meets ?? 0;
+    const meets = measures?.funding?.meets ?? 0;
     if (meets > 0) {
       const funding = node("p", "focus");
       funding.append(
@@ -619,10 +576,6 @@ export function startProjectsApp(): App {
       for (const item of data.now) {
         const li = node("li", `now-${item.kind}`);
         li.append(node("span", "", item.what));
-        if (item.points)
-          li.append(
-            node("span", "points", `−${Math.round(item.points)} health`),
-          );
         if (item.link) li.append(link("Open", item.link));
         ol.append(li);
       }
@@ -794,11 +747,10 @@ export function startProjectsApp(): App {
         stage: row.stage,
         fact: row.quiet
           ? (row.focus ?? "Quiet for two weeks or more")
-          : (row.health?.urgent?.[0]?.fact ?? row.focus ?? ""),
+          : (row.holding?.[0] ?? row.focus ?? ""),
         quiet: row.quiet === true,
         strip: row.weekDays ?? [],
         stripLabel: (n, of) => `Moved in ${n} of the last ${of} weeks`,
-        score: row.health ? (row.health.score ?? null) : undefined,
         waiting: waiting.get(row.project.id) ?? 0,
         from: here,
         extra: cells(data, row),

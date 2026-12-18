@@ -68,6 +68,23 @@ function without(
     : value;
 }
 
+const fundingRead = z.looseObject({
+  health: z.looseObject({ funding: z.json() }).nullish(),
+});
+
+/**
+ * Measures without the health score. The score, its points and its formula
+ * are how the site orders what holds a project back; an agent gets those
+ * facts in `now` and the Stage in `state`, so only the funding count that
+ * rode beside the score is kept.
+ */
+function withoutHealth(measures: Json): Json {
+  const funding = fundingRead.safeParse(measures).data?.health?.funding;
+  const rest = without(measures, (key) => key === "health");
+  const fields = fieldsSchema.safeParse(rest);
+  return fields.success && funding ? { ...fields.data, funding } : rest;
+}
+
 function leanField(
   key: string,
   value: Json,
@@ -86,13 +103,16 @@ function leanField(
       ["recentOlder", Math.max(0, recent.length - RECENT_LIMIT)],
     ];
   }
-  if (key === "measures" && !detail) {
+  if (key === "measures") {
+    const measures = withoutHealth(value);
     return [
       [
         key,
-        withoutChartSeries(
-          without(value, (name) => DETAIL_ONLY_MEASURES.includes(name)),
-        ),
+        detail
+          ? measures
+          : withoutChartSeries(
+              without(measures, (name) => DETAIL_ONLY_MEASURES.includes(name)),
+            ),
       ],
     ];
   }
@@ -101,8 +121,8 @@ function leanField(
 
 /**
  * One project's record for an agent: its newest events (`recentOlder` counts
- * the ones left out) and its measures as facts. With `detail`, the daily
- * series and evidence windows come too.
+ * the ones left out) and its measures as facts, never the health score. With
+ * `detail`, the daily series and evidence windows come too.
  */
 export function leanRecord(record: Json, detail: boolean): Json {
   const fields = fieldsSchema.safeParse(record);

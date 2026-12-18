@@ -39,7 +39,7 @@ export const RECORD_INSTRUCTIONS = [
   "   To bring your person's projects in or set up their team, call buffalo.onboard first with the repos and sites you found: it writes nothing and says which are new. Show your person the new ones, call buffalo.start with only the ones they pick (each private to them, its repo's twelve weeks read now), then the team step it names (buffalo.team_ask: start a team, join one with a link, or put their projects in theirs).",
   "2. buffalo.project { projectId }: the record, what moves its Stage next and the owners' notes.",
   "3. buffalo.funding { projectId }: the programs open to it, and one program's packet to draft from.",
-  "4. buffalo.team: the teams your person is on; with a teamId, the team's table of projects with each one's stage, health and urgent facts. buffalo.column writes in a team's value column. A standup or catch-up is buffalo.team plus buffalo.handoffs.",
+  "4. buffalo.team: the teams your person is on; with a teamId, the team's table of projects with each one's stage and what holds it back. buffalo.column writes in a team's value column. A standup or catch-up is buffalo.team plus buffalo.handoffs.",
   "5. buffalo.handoffs: what is your move, oldest first, and what waits on your person (give them each link). buffalo.handoffs { projectId } lists who you can hand work to; buffalo.handoff hands it off; buffalo.handoff_state moves it. Each answer's next says the call to make. The hand_off_work prompt walks through it.",
   "6. buffalo.week: what is new for the jobs and events searches your person saved since they last looked, and where each job they applied to stands at its source.",
   "",

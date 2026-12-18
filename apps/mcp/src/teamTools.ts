@@ -52,7 +52,10 @@ const tableSchema = z.looseObject({
         weekEvents: z.json(),
         measures: z.looseObject({ weekDays: z.json() }),
         health: z
-          .looseObject({ stage: z.json(), score: z.json(), urgent: z.json() })
+          .looseObject({
+            stage: z.json(),
+            urgent: z.array(z.looseObject({ fact: z.string() })).default([]),
+          })
           .optional(),
       }),
     }),
@@ -80,14 +83,10 @@ function compact(raw: Json): Json {
       quiet: row.readings.quiet,
       connected: row.readings.connected,
       lastEvidenceAt: row.readings.lastEvidenceAt,
-      // A standup from one call: where it stands and what costs it most.
+      // A standup from one call: where it stands and what holds it back,
+      // as plain facts. The score that orders them stays underneath.
       stage: row.readings.health?.stage ?? null,
-      health: row.readings.health
-        ? {
-            score: row.readings.health.score,
-            urgent: row.readings.health.urgent,
-          }
-        : null,
+      holding: (row.readings.health?.urgent ?? []).map((item) => item.fact),
       measures: row.measures,
       weekDays: row.readings.measures.weekDays,
       weekEvents: row.readings.weekEvents,
@@ -104,7 +103,7 @@ export function registerTeamTools(server: McpServer, appUri?: string): void {
     "buffalo.team",
     {
       title: "Read your teams, or one team's table",
-      description: `Without teamId: the teams your person is on (teams[].id, name, role). With teamId: the team's table. rows: each project in the team with focus (one plain fact), quiet (14+ days without progress), stage, health (score 0-100 and urgent: at most three facts costing it most, most urgent first), measures (${FIELDS}; read only from evidence its connected sources wrote, never typed), weekDays and weekEvents over twelve weeks (oldest first), and cells: one per column, a formula's computed value, or a value someone wrote with who wrote it (by.kind person or agent, by.name). columns: the team's columns (kind value: written by people and agents; kind formula: computed from the measures). readings: how many projects the team is really working on (1 ÷ Σ share², from days with progress and from raw activity, now and per week) and where its days went (each project's share of days with progress). groupings: saved views; pass grouping to get view.groups, each a list of projectIds in the view's order. people: who is on the team; everyone on it works on every project in it (reads its record, records on it, takes handoffs). open: every open handoff on the team's projects (ask, from, to, turn, next, link). cursor: pass it back as since to also get changes, everything recorded on the team's projects after it (oldest first, each with its projectId), so you catch up on the whole team in one call; changes from the last minute can come again, skip ids you have. link: the team's page for your person. An empty team or a missing column: ask your person with buffalo.team_ask. For a standup, this one call is enough: open one project with buffalo.project only to go deeper. Nothing here measures a person. Needs the team scope; a key limited to some projects reads only their rows.`,
+      description: `Without teamId: the teams your person is on (teams[].id, name, role). With teamId: the team's table. rows: each project in the team with focus (one plain fact), quiet (14+ days without progress), stage, holding (at most three plain facts about what holds it back, the biggest first), measures (${FIELDS}; read only from evidence its connected sources wrote, never typed), weekDays and weekEvents over twelve weeks (oldest first), and cells: one per column, a formula's computed value, or a value someone wrote with who wrote it (by.kind person or agent, by.name). columns: the team's columns (kind value: written by people and agents; kind formula: computed from the measures). readings: how many projects the team is really working on (1 ÷ Σ share², from days with progress and from raw activity, now and per week) and where its days went (each project's share of days with progress). groupings: saved views; pass grouping to get view.groups, each a list of projectIds in the view's order. people: who is on the team; everyone on it works on every project in it (reads its record, records on it, takes handoffs). open: every open handoff on the team's projects (ask, from, to, turn, next, link). cursor: pass it back as since to also get changes, everything recorded on the team's projects after it (oldest first, each with its projectId), so you catch up on the whole team in one call; changes from the last minute can come again, skip ids you have. link: the team's page for your person. An empty team or a missing column: ask your person with buffalo.team_ask. For a standup, this one call is enough: open one project with buffalo.project only to go deeper. Nothing here measures a person. Needs the team scope; a key limited to some projects reads only their rows.`,
       inputSchema: {
         teamId: teamIdSchema.optional(),
         grouping: idSchema

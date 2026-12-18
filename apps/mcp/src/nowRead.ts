@@ -5,15 +5,16 @@ import type { Json } from "./hosted.js";
 /**
  * What an agent can act on in one project right now, in one list: handoffs
  * that are its move (each with its exact next call), what waits on its
- * person (with the link to hand them), then the health score's urgent facts
- * (a missing source with the call that connects it). Facts and calls only,
- * never advice: what to make of a fact is the agent's and its person's.
+ * person (with the link to hand them), then what holds the project back (a
+ * missing source with the call that connects it). The health score orders
+ * those facts and stays underneath: an agent gets the fact, never the score
+ * or the points. Facts and calls only, never advice: what to make of a fact
+ * is the agent's and its person's.
  */
 
 const urgentRead = z.looseObject({
   why: z.string(),
   fact: z.string(),
-  points: z.number(),
   fills: z.array(z.string()).default([]),
 });
 
@@ -58,15 +59,11 @@ const handoffsRead = z.looseObject({
 export const nowItemSchema = z.object({
   /**
    * your-move: a handoff waiting on this agent; your-person: on its person;
-   * unread: a repo nothing was read from; urgent: what costs the health score
+   * unread: a repo nothing was read from; urgent: what holds the project back
    * most; open: what Buffalo has open for this project.
    */
   kind: z.enum(["your-move", "your-person", "unread", "urgent", "open"]),
   what: z.string(),
-  /** For urgent: quiet, broken, not-connected, slowing or below-the-bar. */
-  why: z.string().optional(),
-  /** For urgent: the health points it costs. */
-  points: z.number().optional(),
   /** The exact call that acts on it, when one does. */
   call: z.string().nullable(),
   /** For your-person: the page to give them. */
@@ -96,7 +93,7 @@ function connectCall(
     : null;
 }
 
-/** Health facts that count progress, which an unread repo can't speak to. */
+/** Facts that count progress, which an unread repo can't speak to. */
 const PROGRESS_WHYS = ["slowing", "below-the-bar", "quiet"];
 
 export function nowOf(
@@ -148,8 +145,6 @@ export function nowOf(
       (item): NowItem => ({
         kind: "urgent",
         what: item.fact,
-        why: item.why,
-        points: item.points,
         call:
           item.why === "not-connected"
             ? connectCall(projectId, item.fills)
@@ -181,7 +176,7 @@ function openFunding(
 /** The same list as text, read before the JSON. */
 export function nowSummary(now: readonly NowItem[]): string {
   if (!now.length) {
-    return "Now: nothing waits on you or your person here, and nothing costs its health score most.";
+    return "Now: nothing waits on you or your person here.";
   }
   const lines = now.map((item, index) => {
     const n = `${index + 1}.`;
@@ -191,10 +186,7 @@ export function nowSummary(now: readonly NowItem[]): string {
     if (item.kind === "your-person") {
       return `${n} Waiting on your person: "${item.what}"${item.link ? `; give them ${item.link}` : ""}`;
     }
-    if (item.kind === "unread" || item.kind === "open") {
-      return `${n} ${item.what}${item.call ? `: ${item.call}` : ""}`;
-    }
-    return `${n} ${item.what} (${item.why}, -${item.points} health points)${item.call ? `: ${item.call}` : ""}`;
+    return `${n} ${item.what}${item.call ? `: ${item.call}` : ""}`;
   });
   return [`Now, in order (${now.length}):`, ...lines].join("\n");
 }
