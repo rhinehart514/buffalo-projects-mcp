@@ -137,7 +137,7 @@ export function nowOf(
     ...(measures ? unread : []).map(
       (source): NowItem => ({
         kind: "unread",
-        what: `Nothing has been read from ${source.label} in twelve weeks: it has no commits, or it is private, which Buffalo Projects can't read yet. If you can read it, report its commits and they count for your person, marked as reported.`,
+        what: `Nothing has been read from ${source.label} in twelve weeks: it has no commits, or it is private. Attach it again with buffalo.attach: when the answer carries install, your person installs the Buffalo Projects GitHub app at that link and a private repo is read from then on. Until then, if you can read it, report its commits and they count for your person, marked as reported.`,
         call: `buffalo.record { projectId: "${projectId}", events: [{ clientId: <the commit's sha>, kind: "commit", title: <its first line>, at: <when it was made>, sourceId: "${source.id}" }] }`,
       }),
     ),

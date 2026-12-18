@@ -152,7 +152,7 @@ export function personSummary(person: NowPerson | null): string | null {
 /** The repo the agent is working in, as the record sees it. */
 export interface NowHere {
   readonly repo: string;
-  /** yours: on one of their projects. new: on nobody's. taken: on someone else's. unread: the address can't be read. */
+  /** yours: on one of their projects. new: on nobody's. taken: on someone else's. unread: it isn't a repository address. */
   readonly status: "yours" | "new" | "taken" | "unread";
   readonly projectId: string | null;
   readonly says: string;
@@ -227,7 +227,7 @@ export function hereOf(repo: string, raw: Json | null): NowHere | null {
     says:
       planned.status === "taken"
         ? `${repo} is on someone else's project; whose stays private. If it is a teammate's, their team's join link brings it to your person: buffalo.team_ask { kind: "join", link }.`
-        : `${repo} could not be read (private, or not on GitHub), so nothing says whether it is theirs.`,
+        : `${repo} is not a GitHub repository address, so nothing says whether it is theirs. Send it as owner/name or a github.com URL; a private repo is fine.`,
     call: null,
   };
 }

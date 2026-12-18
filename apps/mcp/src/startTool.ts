@@ -106,6 +106,7 @@ const startedSchema = z.looseObject({
           .object({ code: z.string(), service: z.string(), place: z.string() })
           .nullable()
           .optional(),
+        install: z.string().nullable().optional(),
       }),
     )
     .default([]),
@@ -122,10 +123,17 @@ type Outcome =
     }
   | { clientId: string; error: string };
 
-/** What a source's history means for the person, when it wasn't read now. */
+const REPORT_IT =
+  "If you can read it yourself, report its commits with buffalo.record (sourceId from buffalo.project) and they count for your person, marked as reported.";
+
+/**
+ * What a source's history means for the person, when it wasn't read now.
+ * install: where our GitHub App is installed so a private repo is read.
+ */
 function historySays(
   history: string | null,
   confirm?: { code: string; service: string; place: string } | null,
+  install?: string | null,
 ): string | null {
   if (history === "unconfirmed" && confirm) {
     return `Not confirmed yet: your person adds ${confirm.code} to ${confirm.place} on ${confirm.service}, then attach it again to check. Nothing is read or shown until then.`;
@@ -133,8 +141,11 @@ function historySays(
   if (history === "nightly") {
     return "GitHub asked us to wait; tonight's read fills its twelve weeks. Nothing to do.";
   }
+  if (history === "unreadable" && install) {
+    return `GitHub doesn't show it publicly, so nothing is read from it yet. If it is private, your person can have it read: they install the Buffalo Projects GitHub app on it at ${install} (read-only, on only the repositories they pick), signed in to Buffalo Projects with a GitHub account that can read it, and then you attach it again with buffalo.attach. Its twelve weeks are read then and every night, for their project's own people only. If it was renamed or misspelled, attach the right address instead. Until then: ${REPORT_IT}`;
+  }
   if (history === "unreadable") {
-    return "GitHub doesn't show it publicly (private, renamed or misspelled), so no history is read from it. If you can read it yourself, report its commits with buffalo.record (sourceId from buffalo.project) and they count for your person, marked as reported.";
+    return `GitHub doesn't show it publicly (private, renamed or misspelled), so no history is read from it. ${REPORT_IT}`;
   }
   if (confirm) {
     return `Read, and private to your person. Not shown to be theirs yet, so it counts for them alone and holds no address: they sign in to Buffalo Projects with the GitHub account it sits under, or add ${confirm.code} to ${confirm.place} on ${confirm.service} (gh repo edit --description, with their yes), then you attach it again with buffalo.attach to check. Nothing waits on this.`;
@@ -171,7 +182,7 @@ export function registerStartTool(server: McpServer): void {
     "buffalo.start",
     {
       title: "Start projects",
-      description: `Bring your person's projects into Buffalo Projects: up to ${START_MAX} per call, each with a name, one line, and optionally its GitHub repo and site, attached and read now so its charts (twelve weeks of commits, releases and deploys) fill today. Call buffalo.onboard first: it says which of their repos and sites are new, and start only the ones your person picked from that list, never your own pick, and never a sample or test project to see if it works. Each project is private and owned by your person; nothing becomes public. Idempotent by clientId. A repo already on one of their projects returns that project (started: false); one another project has shown to be its own is refused. A repo your person did not sign in to GitHub as the owner of is still read, and its sources entry says what shows it is theirs. If remaining is not empty, call again. You cannot publish or change a project's ownership or status.`,
+      description: `Bring your person's projects into Buffalo Projects: up to ${START_MAX} per call, each with a name, one line, and optionally its GitHub repo and site, attached and read now so its charts (twelve weeks of commits, releases and deploys) fill today. Call buffalo.onboard first: it says which of their repos and sites are new, and start only the ones your person picked from that list, never your own pick, and never a sample or test project to see if it works. Each project is private and owned by your person; nothing becomes public. Idempotent by clientId. A repo already on one of their projects returns that project (started: false); one another project has shown to be its own is refused. A repo your person did not sign in to GitHub as the owner of is still read, and its sources entry says what shows it is theirs. A private repo comes back unreadable; when its sources entry carries install, that link is where your person installs the Buffalo Projects GitHub app so it is read, and its says gives the steps. If remaining is not empty, call again. You cannot publish or change a project's ownership or status.`,
       inputSchema: {
         projects: z.array(startItemSchema).min(1).max(START_MAX),
       },
@@ -210,7 +221,8 @@ export function registerStartTool(server: McpServer): void {
               label: source.label,
               history: source.history,
               confirm: source.confirm ?? null,
-              says: historySays(source.history, source.confirm),
+              install: source.install ?? null,
+              says: historySays(source.history, source.confirm, source.install),
             })),
           });
         } catch (error) {
