@@ -140,33 +140,98 @@ interface ActivityRow {
   readonly state?: { readonly activity?: readonly number[] } | undefined;
 }
 
+/** How many of the newest days say what someone is working on now. */
+const THIS_WEEK = 7;
+
 function daysActive(row: ActivityRow): number {
   return (row.state?.activity ?? []).filter((day) => day > 0).length;
 }
 
-/** The row an agent should read first: the one that moved on the most days. */
+function movedThisWeek(row: ActivityRow): number {
+  return (row.state?.activity ?? [])
+    .slice(-THIS_WEEK)
+    .reduce((sum, day) => sum + day, 0);
+}
+
+/**
+ * The row an agent should read first: the one with the most recorded in its
+ * last seven days, then the one that moved on the most days. Counting days
+ * alone picked a quiet project over the one its person spent the week on
+ * (12/17), and a site's daily check made every live site look busy.
+ */
 export function busiestRow<Row extends ActivityRow>(
   rows: readonly Row[],
 ): Row | undefined {
+  const busier = (a: Row, b: Row) =>
+    movedThisWeek(a) - movedThisWeek(b) || daysActive(a) - daysActive(b);
   return rows.reduce<Row | undefined>(
-    (best, row) =>
-      best === undefined || daysActive(row) > daysActive(best) ? row : best,
+    (best, row) => (best === undefined || busier(row, best) > 0 ? row : best),
     undefined,
   );
 }
 
-/** The portfolio with each row's five-day trend left out: the activity strip covers it. */
+/** What a first read of every project leaves to the read of one. */
+const ROW_STATE_LEFT_OUT = ["checks", "measures"];
+const ROW_PROJECT_LEFT_OUT = ["memberIds"];
+const PERSON_LEFT_OUT = ["photo", "initials"];
+
+function leanRow(row: Json): Json {
+  const fields = fieldsSchema.safeParse(row).data;
+  if (!fields) {
+    return row;
+  }
+  return Object.fromEntries(
+    Object.entries(fields)
+      .filter(([key]) => key !== "trend")
+      .map(([key, value]): [string, Json] => {
+        if (key === "state") {
+          return [
+            key,
+            without(value, (name) => ROW_STATE_LEFT_OUT.includes(name)),
+          ];
+        }
+        return key === "project"
+          ? [
+              key,
+              without(value, (name) => ROW_PROJECT_LEFT_OUT.includes(name)),
+            ]
+          : [key, value];
+      }),
+  );
+}
+
+function leanPeople(people: Json): Json {
+  const fields = fieldsSchema.safeParse(people).data;
+  return fields
+    ? Object.fromEntries(
+        Object.entries(fields).map(([uid, person]) => [
+          uid,
+          without(person, (name) => PERSON_LEFT_OUT.includes(name)),
+        ]),
+      )
+    : people;
+}
+
+/**
+ * The portfolio as a list to pick from: each row without its five-day trend
+ * (the activity strip covers it), its checks and measures (failingChecks
+ * stays; the rest is in that project's own read) and who is on it; people
+ * by name only. 27 projects read 31K characters before this (12/17).
+ */
 export function leanPortfolio(portfolio: Json): Json {
   const fields = fieldsSchema.safeParse(portfolio);
   const rows = listSchema.safeParse(fields.data?.["projects"]);
-  return fields.success && rows.success
-    ? {
-        ...fields.data,
-        projects: rows.data.map((row) =>
-          without(row, (key) => key === "trend"),
-        ),
+  if (!fields.success || !rows.success) {
+    return portfolio;
+  }
+  return Object.fromEntries(
+    Object.entries(fields.data).map(([key, value]): [string, Json] => {
+      if (key === "projects") {
+        return [key, rows.data.map(leanRow)];
       }
-    : portfolio;
+      return [key, key === "people" ? leanPeople(value) : value];
+    }),
+  );
 }
 
 /**
@@ -174,7 +239,22 @@ export function leanPortfolio(portfolio: Json): Json {
  * also what they recorded lately and the log of their calls.
  */
 export function leanAgents(agents: Json, full: boolean): Json {
-  return full
-    ? agents
-    : without(agents, (key) => key === "recent" || key === "calls");
+  if (full) {
+    return agents;
+  }
+  const lean = without(
+    agents,
+    (key) => key === "recent" || key === "calls" || key === "projects",
+  );
+  const fields = fieldsSchema.safeParse(lean).data;
+  const list = listSchema.safeParse(fields?.["agents"]).data;
+  // Each agent's reach and weekly counts are in the full read.
+  return fields && list
+    ? {
+        ...fields,
+        agents: list.map((agent) =>
+          without(agent, (key) => key === "projects" || key === "weeks"),
+        ),
+      }
+    : lean;
 }
