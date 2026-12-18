@@ -171,7 +171,7 @@ export interface RecordToolOptions {
   readonly projectsAppUri?: string;
   /**
    * How many handoffs wait on this key or its person. When given, every
-   * buffalo.* answer starts with "Your move: N handoffs (buffalo.handoffs)"
+   * buffalo.* answer starts with "Waiting on you or your person: N handoffs (buffalo.handoffs)"
    * while N is above zero: the agent is woken in-band, nothing is sent.
    */
   readonly waitingCount?: () => Promise<number>;

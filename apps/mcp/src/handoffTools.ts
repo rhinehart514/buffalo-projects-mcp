@@ -104,7 +104,7 @@ function waitingSummary(result: Json): string | undefined {
   ];
   if (forYourPerson.length) {
     lines.push(
-      `Waiting on your person (${forYourPerson.length}); give them each link:`,
+      `Waiting on your person (${forYourPerson.length}); give them each link. When they tell you what to do with one ("I'm on it", "that's done"), move it for them with buffalo.handoff { projectId, handoffId, state }; never on your own, and one that needs a person is finished at its link:`,
       ...listed(forYourPerson, (item) => `"${item.ask}": ${item.link}`),
     );
   }

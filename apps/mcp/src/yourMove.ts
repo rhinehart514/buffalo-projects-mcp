@@ -14,7 +14,7 @@ import type { z } from "zod";
  */
 
 export function yourMoveLine(count: number): string {
-  return `Your move: ${count} ${count === 1 ? "handoff" : "handoffs"} (buffalo.handoffs)`;
+  return `Waiting on you or your person: ${count} ${count === 1 ? "handoff" : "handoffs"} (buffalo.handoffs)`;
 }
 
 function withLine(result: CallToolResult, waiting: number): CallToolResult {

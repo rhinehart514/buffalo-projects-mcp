@@ -67,6 +67,7 @@ export const doneSchema = z.object({
 export type Done = z.infer<typeof doneSchema>;
 
 const handoffRead = z.looseObject({
+  id: z.string().optional(),
   projectId: z.string().optional(),
   projectName: z.string().optional(),
   ask: z.string().optional(),
@@ -176,10 +177,21 @@ function handoffGoals(
       call: turn === "yours" ? (item.next ?? null) : null,
       link: item.link ?? null,
     });
+  // One a person asked of themselves is in two lists; it is one goal.
+  const seen = new Set<string>();
+  const once = (item: z.infer<typeof handoffRead>) => {
+    if (item.id && seen.has(item.id)) {
+      return false;
+    }
+    if (item.id) {
+      seen.add(item.id);
+    }
+    return true;
+  };
   return [
-    ...(read?.waiting ?? []).map(goal("yours")),
-    ...(read?.forYourPerson ?? []).map(goal("your-person")),
-    ...(read?.asked ?? []).map(goal("someone-else")),
+    ...(read?.waiting ?? []).filter(once).map(goal("yours")),
+    ...(read?.forYourPerson ?? []).filter(once).map(goal("your-person")),
+    ...(read?.asked ?? []).filter(once).map(goal("someone-else")),
   ];
 }
 
