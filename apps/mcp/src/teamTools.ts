@@ -160,7 +160,7 @@ export function statesSummary(
   projects: readonly ProjectState[],
 ): string {
   if (projects.length === 0) {
-    return `${name}: no projects in it yet. buffalo.team_ask kind put-in asks your person to put theirs in.`;
+    return `${name}: no projects are in this team yet, so there is nothing to read on it. Your person's own projects stay theirs alone until they put some in: buffalo.project lists them, and buffalo.team_ask kind put-in asks your person to put some in.`;
   }
   const lines = projects.map((project) => {
     const stage = project.stage

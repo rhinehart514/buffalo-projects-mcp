@@ -186,7 +186,10 @@ export function nowSummary(now: readonly NowItem[]): string {
     if (item.kind === "your-person") {
       return `${n} Waiting on your person: "${item.what}"${item.link ? `; give them ${item.link}` : ""}`;
     }
-    return `${n} ${item.what}${item.call ? `: ${item.call}` : ""}`;
+    // A bare fact such as "Went live in 5 of the last 12 weeks" says nothing
+    // without what it is: something holding the project back.
+    const lead = item.kind === "urgent" ? "Holds it back: " : "";
+    return `${n} ${lead}${item.what}${item.call ? `: ${item.call}` : ""}`;
   });
   return [`Now, in order (${now.length}):`, ...lines].join("\n");
 }

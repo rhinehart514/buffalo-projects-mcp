@@ -201,7 +201,8 @@ function stageGoal(
   const kind = left.map((label) => LINKED.exec(label)?.[1]).find(Boolean);
   return {
     from: "stage",
-    goal: `Reach ${next.to}`,
+    // "Reach used" read as jargon to a first-time agent (12/17): name it a Stage.
+    goal: `Reach the ${next.to.charAt(0).toUpperCase()}${next.to.slice(1)} Stage`,
     project,
     turn: "a-source",
     left,
