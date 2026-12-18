@@ -14,7 +14,14 @@ import {
   type Goal,
 } from "./goals.js";
 import { busiestRow } from "./lean.js";
-import { nowOf, nowSummary, type NowItem } from "./nowRead.js";
+import {
+  cardsOf,
+  cardsSummary,
+  nowOf,
+  nowSummary,
+  type NowCards,
+  type NowItem,
+} from "./nowRead.js";
 
 /**
  * buffalo.now: the first call of a session, small enough to hold. The goals
@@ -248,6 +255,11 @@ export interface NowAnswer {
   readonly projects: number;
   /** Null when this key may not read the person's week. */
   readonly week: NowWeek | null;
+  /**
+   * Needs you, as their Projects screen shows it: the same cards in the same
+   * order. Null when it could not be read.
+   */
+  readonly cards: NowCards | null;
   /** Null when this key may not read its person, or reaches some projects only. */
   readonly person: NowPerson | null;
   /** The repo the agent said it is in; null when it named none. */
@@ -282,6 +294,8 @@ export function nowAnswer(input: {
   readonly portfolio: Json | null;
   readonly handoffs: Json | null;
   readonly week: Json | null;
+  /** GET /api/queue: the cards on their Projects screen. */
+  readonly queue?: Json | null;
   /** GET /api/agents/person: their nights and interests. */
   readonly person?: Json | null;
   readonly here?: NowHere | null;
@@ -314,6 +328,7 @@ export function nowAnswer(input: {
     project,
     projects: rows.length,
     week,
+    cards: cardsOf(input.queue ?? null),
     person: personOf(input.person ?? null),
     here: input.here ?? null,
     next: nextOf({
@@ -373,7 +388,7 @@ export function registerNowTool(server: McpServer): void {
     {
       title: "What needs you now",
       description:
-        "Call this first in a session. One short answer across everything your person has on Buffalo Projects, also as text before the JSON. `goals`: what they are trying to get done, read from their record and never typed in as a goal: each open handoff, what an agent said in the last half hour it is working on there (an-agent: don't start the same thing), the next Stage of one project (`project`: the one that moved most, or the projectId you pass), each open program with a deadline its facts meet, and the applications they track. Every goal says whose `turn` it is (yours: act with `call` now; your-person: give them `link`; a-source: it moves when a connected source shows it; someone-else), what is `left`, what `closes` it and the date it is due `by`. Dated goals come first. Work the ones that are yours; most close themselves when a source shows the work. Your person changes a goal by changing what it is read from, never here. `done`: what they and their agents finished in the last two weeks, `shown` true when a source's evidence closed it. `now`: facts about that project that are not goals: a repository nothing was read from, what holds it back most, how many funding programs are open to it. `week`: how many rows are new for the jobs and events searches they saved, how many saved things changed, and how many applications they track (null when this key may not read their week). `person`: the nights they already said they're going to and what they follow or asked to hear about, so you never offer those as new (null when this key reaches some projects only). `here`: pass `repo`, the one you are working in, and it says whether that repo is already one of their projects (then the facts are about it) or new (ask your person once, then send its `call`); this is how a new project gets picked up, one at a time, never as a list. `next` names the calls that go deeper. Facts and calls, never advice. Reads only.",
+        "Call this first in a session. One short answer across everything your person has on Buffalo Projects, also as text before the JSON. `goals`: what they are trying to get done, read from their record and never typed in as a goal: each open handoff, what an agent said in the last half hour it is working on there (an-agent: don't start the same thing), the next Stage of one project (`project`: the one that moved most, or the projectId you pass), each open program with a deadline its facts meet, and the applications they track. Every goal says whose `turn` it is (yours: act with `call` now; your-person: give them `link`; a-source: it moves when a connected source shows it; someone-else), what is `left`, what `closes` it and the date it is due `by`. Dated goals come first. Work the ones that are yours; most close themselves when a source shows the work. Your person changes a goal by changing what it is read from, never here. `done`: what they and their agents finished in the last two weeks, `shown` true when a source's evidence closed it. `now`: facts about that project that are not goals: a repository nothing was read from, what holds it back most, how many funding programs are open to it. `cards`: Needs you, the cards at the top of their Projects screen, the same items in the same order with the same `key`, so you and your person read one list: whose `turn` it is there (your-person, someone-else, an-agent) and `who`, how many `days` it has waited, the word on its `button` and the `link` it opens for them, what `closes` it by itself, and the `call` that reads or acts on what it is about; act on a card only when your person says so (null when it could not be read). `week`: how many rows are new for the jobs and events searches they saved, how many saved things changed, and how many applications they track (null when this key may not read their week). `person`: the nights they already said they're going to and what they follow or asked to hear about, so you never offer those as new (null when this key reaches some projects only). `here`: pass `repo`, the one you are working in, and it says whether that repo is already one of their projects (then the facts are about it) or new (ask your person once, then send its `call`); this is how a new project gets picked up, one at a time, never as a list. `next` names the calls that go deeper. Facts and calls, never advice. Reads only.",
       inputSchema: schema.shape,
       annotations: { readOnlyHint: true },
     },
@@ -381,11 +396,13 @@ export function registerNowTool(server: McpServer): void {
       const { projectId, repo } = schema.parse(rawInput);
       // Each read is someone's whole answer elsewhere; here a missed one
       // leaves its part out and never fails the first call.
-      const [portfolio, handoffs, week, person, planned] = await Promise.all([
+      const [portfolio, handoffs, week, person, queue, planned] =
+        await Promise.all([
         call("/api/projects", "read your projects").catch(() => null),
         call("/api/handoffs", "read your handoffs").catch(() => null),
         call("/api/week", "read your person's week").catch(() => null),
         call("/api/agents/person", "read your person").catch(() => null),
+        call("/api/queue", "read their cards").catch(() => null),
         repo
           ? call("/api/projects/plan", "check the repo you are in", {
               method: "POST",
@@ -415,16 +432,19 @@ export function registerNowTool(server: McpServer): void {
         portfolio,
         handoffs,
         week,
+        queue,
         person,
         here,
         focus: focusId && record ? { id: focusId, record, funding } : null,
       });
       const theirs = personSummary(answer.person);
+      const cards = cardsSummary(answer.cards);
       return content(
         answer,
         [
           goalsSummary(answer.goals, answer.done),
           ...(answer.now.length ? [nowSummary(answer.now)] : []),
+          ...(cards ? [cards] : []),
           ...(theirs ? [theirs] : []),
           ...(here ? [here.says] : []),
           answer.next,

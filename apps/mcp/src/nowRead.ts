@@ -193,3 +193,143 @@ export function nowSummary(now: readonly NowItem[]): string {
   });
   return [`Now, in order (${now.length}):`, ...lines].join("\n");
 }
+
+/* ---------- the cards their person sees ---------- */
+
+const cardRead = z.looseObject({
+  key: z.string(),
+  projectId: z.string(),
+  projectName: z.string(),
+  holder: z.discriminatedUnion("kind", [
+    z.looseObject({ kind: z.literal("you") }),
+    z.looseObject({ kind: z.literal("person"), name: z.string() }),
+    z.looseObject({
+      kind: z.literal("agent"),
+      label: z.string(),
+      whose: z.string(),
+    }),
+  ]),
+  fact: z.string(),
+  ageDays: z.number().nullable().default(null),
+  button: z.string(),
+  link: z.string(),
+  closesOn: z.string().nullish(),
+  act: z.discriminatedUnion("kind", [
+    z.looseObject({ kind: z.literal("handoff"), handoffId: z.string() }),
+    z.looseObject({ kind: z.literal("look") }),
+    z.looseObject({
+      kind: z.literal("source"),
+      fills: z.array(z.string()).default([]),
+    }),
+  ]),
+});
+
+const queueRead = z.looseObject({ items: z.array(z.json()).default([]) });
+
+/** Cards named in the first answer; the rest are counted. */
+export const CARD_LIMIT = 5;
+
+/**
+ * One card from Needs you, the list at the top of their person's Projects
+ * screen: the same item, in the same place in the order, with the same key.
+ */
+export interface NowCard {
+  readonly key: string;
+  readonly projectId: string;
+  readonly project: string;
+  /** The fact on the card, in the record's own words. */
+  readonly what: string;
+  /** Whose move the screen says it is. */
+  readonly turn: "your-person" | "someone-else" | "an-agent";
+  /** Who that is, as the card names them. */
+  readonly who: string;
+  /** Whole days it has waited there; null when its start isn't known. */
+  readonly days: number | null;
+  /** The word on the card's button, and the page it opens for a person. */
+  readonly button: string;
+  readonly link: string;
+  /** The evidence that takes it off the list; null when only a person closes it. */
+  readonly closes: string | null;
+  /** The call that reads or acts on what the card is about. */
+  readonly call: string | null;
+}
+
+export interface NowCards {
+  readonly cards: readonly NowCard[];
+  /** Cards on the screen past the ones listed. */
+  readonly more: number;
+}
+
+function cardOf(raw: z.infer<typeof cardRead>): NowCard {
+  const { holder, act } = raw;
+  return {
+    key: raw.key,
+    projectId: raw.projectId,
+    project: raw.projectName,
+    what: raw.fact,
+    turn:
+      holder.kind === "you"
+        ? "your-person"
+        : holder.kind === "agent"
+          ? "an-agent"
+          : "someone-else",
+    who:
+      holder.kind === "you"
+        ? "your person"
+        : holder.kind === "agent"
+          ? `${holder.label} (${holder.whose === "you" ? "your person's" : `${holder.whose}'s`})`
+          : holder.name,
+    days: raw.ageDays,
+    button: raw.button,
+    link: raw.link,
+    closes: raw.closesOn ?? null,
+    call:
+      act.kind === "handoff"
+        ? `buffalo.handoffs { handoffId: "${act.handoffId}" }`
+        : act.kind === "look"
+          ? `buffalo.project { projectId: "${raw.projectId}" }`
+          : connectCall(raw.projectId, act.fills),
+  };
+}
+
+/** GET /api/queue as cards; null when the read failed, so its part is left out. */
+export function cardsOf(raw: Json | null): NowCards | null {
+  const read = queueRead.safeParse(raw).data;
+  if (!read) {
+    return null;
+  }
+  const cards = read.items.flatMap((item) => {
+    const card = cardRead.safeParse(item).data;
+    return card ? [cardOf(card)] : [];
+  });
+  return {
+    cards: cards.slice(0, CARD_LIMIT),
+    more: Math.max(0, cards.length - CARD_LIMIT),
+  };
+}
+
+/** The cards as lines, in the screen's order, so both read the same list. */
+export function cardsSummary(read: NowCards | null): string | null {
+  if (!read) {
+    return null;
+  }
+  if (!read.cards.length) {
+    return "Their Projects screen shows no card: nothing needs them there.";
+  }
+  const lines = read.cards.map((card, index) => {
+    const waited =
+      card.days === null
+        ? ""
+        : card.days === 0
+          ? ", since today"
+          : `, ${card.days} ${card.days === 1 ? "day" : "days"}`;
+    const closes = card.closes ? ` Leaves on ${card.closes}.` : "";
+    const call = card.call ? ` ${card.call}` : "";
+    return `${index + 1}. ${card.project}: ${card.what} (${card.who}'s move${waited}; their button says "${card.button}": ${card.link}).${closes}${call}`;
+  });
+  return [
+    "The cards on their Projects screen, in the order they see them. Act on one only when they say so:",
+    ...lines,
+    ...(read.more > 0 ? [`${read.more} more cards follow these.`] : []),
+  ].join("\n");
+}
