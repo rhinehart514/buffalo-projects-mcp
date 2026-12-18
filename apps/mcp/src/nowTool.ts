@@ -142,6 +142,89 @@ export function personSummary(person: NowPerson | null): string | null {
   return ["Already theirs, so don't offer these as new:", ...lines].join("\n");
 }
 
+/** The repo the agent is working in, as the record sees it. */
+export interface NowHere {
+  readonly repo: string;
+  /** yours: on one of their projects. new: on nobody's. taken: on someone else's. unread: the address can't be read. */
+  readonly status: "yours" | "new" | "taken" | "unread";
+  readonly projectId: string | null;
+  readonly says: string;
+  /** The start that brings it in, only once their person says yes. */
+  readonly call: {
+    readonly tool: "buffalo.start";
+    readonly arguments: {
+      readonly projects: { clientId: string; name: string; repo: string }[];
+    };
+  } | null;
+}
+
+const herePlan = z.object({
+  candidates: z
+    .array(
+      z.looseObject({
+        status: z.enum(["new", "yours", "taken", "invalid"]),
+        projectId: z.string().nullable().default(null),
+      }),
+    )
+    .min(1),
+});
+
+/** One candidate for POST /api/projects/plan: the repo an agent says it is in. */
+export function hereCandidate(repo: string) {
+  const path = repo
+    .replace(/^(?:https?:\/\/)?(?:www\.)?github\.com\//iu, "")
+    .replace(/\.git$/u, "")
+    .replace(/\/+$/u, "");
+  return {
+    clientId: `github:${path.toLowerCase()}`,
+    name: path.split("/").at(-1) || path,
+    repo,
+  };
+}
+
+/**
+ * How a new repo gets picked up without an import: the agent names the repo
+ * it is in, and the first read says whether it is already theirs. Null when
+ * the plan could not be read, so the first call never fails on it.
+ */
+export function hereOf(repo: string, raw: Json | null): NowHere | null {
+  const [planned] = herePlan.safeParse(raw).data?.candidates ?? [];
+  if (!planned) {
+    return null;
+  }
+  const candidate = hereCandidate(repo);
+  if (planned.status === "yours") {
+    return {
+      repo,
+      status: "yours",
+      projectId: planned.projectId,
+      says: planned.projectId
+        ? `${repo} is on one of their projects, and the facts here are about it.`
+        : `${repo} is on one of their projects, outside this key's reach.`,
+      call: null,
+    };
+  }
+  if (planned.status === "new") {
+    return {
+      repo,
+      status: "new",
+      projectId: null,
+      says: `${repo} is not on Buffalo Projects. Ask your person once whether to bring it in, and leave it if they say no; with a yes, send call as it is. Nothing was written.`,
+      call: { tool: "buffalo.start", arguments: { projects: [candidate] } },
+    };
+  }
+  return {
+    repo,
+    status: planned.status === "taken" ? "taken" : "unread",
+    projectId: null,
+    says:
+      planned.status === "taken"
+        ? `${repo} is on someone else's project; whose stays private. If it is a teammate's, their team's join link brings it to your person: buffalo.team_ask { kind: "join", link }.`
+        : `${repo} could not be read (private, or not on GitHub), so nothing says whether it is theirs.`,
+    call: null,
+  };
+}
+
 export interface NowWeek {
   /** Saved searches the person keeps. */
   readonly searches: number;
@@ -167,6 +250,8 @@ export interface NowAnswer {
   readonly week: NowWeek | null;
   /** Null when this key may not read its person, or reaches some projects only. */
   readonly person: NowPerson | null;
+  /** The repo the agent said it is in; null when it named none. */
+  readonly here: NowHere | null;
   readonly next: string;
 }
 
@@ -199,6 +284,7 @@ export function nowAnswer(input: {
   readonly week: Json | null;
   /** GET /api/agents/person: their nights and interests. */
   readonly person?: Json | null;
+  readonly here?: NowHere | null;
   /** The project the facts are about, its record and its funding read. */
   readonly focus: {
     readonly id: string;
@@ -229,6 +315,7 @@ export function nowAnswer(input: {
     projects: rows.length,
     week,
     person: personOf(input.person ?? null),
+    here: input.here ?? null,
     next: nextOf({
       site: input.site,
       project,
@@ -251,7 +338,7 @@ function nextOf(input: {
       : null,
     project
       ? `The facts above are about ${project.name}: buffalo.project { projectId: "${project.id}" } reads its record, and buffalo.project with no arguments lists the rest.`
-      : `No project reaches this key yet. One sentence starts one as an idea, and a repo or site starts one already read: buffalo.onboard with what your person has, then buffalo.start with what they pick, or ${input.site}/projects.`,
+      : `No project reaches this key yet. Ask your person what they are working on now, one thing: a sentence starts it as an idea (buffalo.start with a name), and a repo or site starts it already read (buffalo.onboard with that one, then buffalo.start once they say yes), or ${input.site}/projects.`,
     week && week.new + week.savedChanges > 0
       ? `Their week has ${week.new} new for their saved searches and ${week.savedChanges} changed on what they saved: buffalo.week.`
       : null,
@@ -270,6 +357,15 @@ export function registerNowTool(server: McpServer): void {
           "Read the facts about this project instead of the one that moved most.",
         )
         .optional(),
+      repo: z
+        .string()
+        .trim()
+        .min(1)
+        .max(500)
+        .optional()
+        .describe(
+          "The repo you are working in right now, owner/name or its GitHub URL. Its project becomes the one the facts are about; a repo not here yet is offered once.",
+        ),
     })
     .strict();
   server.registerTool(
@@ -277,22 +373,31 @@ export function registerNowTool(server: McpServer): void {
     {
       title: "What needs you now",
       description:
-        "Call this first in a session. One short answer across everything your person has on Buffalo Projects, also as text before the JSON. `goals`: what they are trying to get done, read from their record and never typed in as a goal: each open handoff, what an agent said in the last half hour it is working on there (an-agent: don't start the same thing), the next Stage of one project (`project`: the one that moved most, or the projectId you pass), each open program with a deadline its facts meet, and the applications they track. Every goal says whose `turn` it is (yours: act with `call` now; your-person: give them `link`; a-source: it moves when a connected source shows it; someone-else), what is `left`, what `closes` it and the date it is due `by`. Dated goals come first. Work the ones that are yours; most close themselves when a source shows the work. Your person changes a goal by changing what it is read from, never here. `done`: what they and their agents finished in the last two weeks, `shown` true when a source's evidence closed it. `now`: facts about that project that are not goals: a repository nothing was read from, what holds it back most, how many funding programs are open to it. `week`: how many rows are new for the jobs and events searches they saved, how many saved things changed, and how many applications they track (null when this key may not read their week). `person`: the nights they already said they're going to and what they follow or asked to hear about, so you never offer those as new (null when this key reaches some projects only). `next` names the calls that go deeper. Facts and calls, never advice. Reads only.",
+        "Call this first in a session. One short answer across everything your person has on Buffalo Projects, also as text before the JSON. `goals`: what they are trying to get done, read from their record and never typed in as a goal: each open handoff, what an agent said in the last half hour it is working on there (an-agent: don't start the same thing), the next Stage of one project (`project`: the one that moved most, or the projectId you pass), each open program with a deadline its facts meet, and the applications they track. Every goal says whose `turn` it is (yours: act with `call` now; your-person: give them `link`; a-source: it moves when a connected source shows it; someone-else), what is `left`, what `closes` it and the date it is due `by`. Dated goals come first. Work the ones that are yours; most close themselves when a source shows the work. Your person changes a goal by changing what it is read from, never here. `done`: what they and their agents finished in the last two weeks, `shown` true when a source's evidence closed it. `now`: facts about that project that are not goals: a repository nothing was read from, what holds it back most, how many funding programs are open to it. `week`: how many rows are new for the jobs and events searches they saved, how many saved things changed, and how many applications they track (null when this key may not read their week). `person`: the nights they already said they're going to and what they follow or asked to hear about, so you never offer those as new (null when this key reaches some projects only). `here`: pass `repo`, the one you are working in, and it says whether that repo is already one of their projects (then the facts are about it) or new (ask your person once, then send its `call`); this is how a new project gets picked up, one at a time, never as a list. `next` names the calls that go deeper. Facts and calls, never advice. Reads only.",
       inputSchema: schema.shape,
       annotations: { readOnlyHint: true },
     },
     async (rawInput) => {
-      const { projectId } = schema.parse(rawInput);
+      const { projectId, repo } = schema.parse(rawInput);
       // Each read is someone's whole answer elsewhere; here a missed one
       // leaves its part out and never fails the first call.
-      const [portfolio, handoffs, week, person] = await Promise.all([
+      const [portfolio, handoffs, week, person, planned] = await Promise.all([
         call("/api/projects", "read your projects").catch(() => null),
         call("/api/handoffs", "read your handoffs").catch(() => null),
         call("/api/week", "read your person's week").catch(() => null),
         call("/api/agents/person", "read your person").catch(() => null),
+        repo
+          ? call("/api/projects/plan", "check the repo you are in", {
+              method: "POST",
+              body: JSON.stringify({ candidates: [hereCandidate(repo)] }),
+              timeoutMs: 15_000,
+            }).catch(() => null)
+          : null,
       ]);
+      const here = repo ? hereOf(repo, planned) : null;
       const focusId =
         projectId ??
+        here?.projectId ??
         busiestRow(portfolioRead.safeParse(portfolio).data?.projects ?? [])
           ?.project.id;
       const [record, funding] = focusId
@@ -311,6 +416,7 @@ export function registerNowTool(server: McpServer): void {
         handoffs,
         week,
         person,
+        here,
         focus: focusId && record ? { id: focusId, record, funding } : null,
       });
       const theirs = personSummary(answer.person);
@@ -320,6 +426,7 @@ export function registerNowTool(server: McpServer): void {
           goalsSummary(answer.goals, answer.done),
           ...(answer.now.length ? [nowSummary(answer.now)] : []),
           ...(theirs ? [theirs] : []),
+          ...(here ? [here.says] : []),
           answer.next,
         ].join("\n"),
       );

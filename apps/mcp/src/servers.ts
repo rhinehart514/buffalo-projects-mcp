@@ -20,7 +20,12 @@ export {
   RECENT_LIMIT,
 } from "./lean.js";
 export { WEEK_TOOL_NAMES } from "./weekTools.js";
-export { NOW_TOOL_NAMES, nowAnswer, personSummary } from "./nowTool.js";
+export {
+  NOW_TOOL_NAMES,
+  hereOf,
+  nowAnswer,
+  personSummary,
+} from "./nowTool.js";
 export { nowOf } from "./nowRead.js";
 export {
   ACCOUNT_TOOL_NAMES,
