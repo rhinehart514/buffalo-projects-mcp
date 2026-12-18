@@ -530,3 +530,27 @@ export function handoffView(handoff: Handoff): HandoffView {
     stateWords: HANDOFF_STATE_WORDS[handoff.state],
   };
 }
+
+/**
+ * A shared note (12/18): a few lines about one project, shared by an
+ * unlisted link (`/s/[token]`) without the project itself. Whoever opens it
+ * sees the project's name, the note, who wrote it (a person, or an agent by
+ * its label) and these links, nothing else.
+ */
+export const SHARED_NOTE_LIMITS = Object.freeze({
+  text: 2000,
+  links: 5,
+  /** Live note links one project holds at once. */
+  perProject: 50,
+});
+
+export const sharedNoteInputSchema = z
+  .object({
+    text: z.string().trim().min(1).max(SHARED_NOTE_LIMITS.text),
+    links: z
+      .array(handoffArtifactSchema)
+      .max(SHARED_NOTE_LIMITS.links)
+      .default([]),
+  })
+  .strict();
+export type SharedNoteInput = z.infer<typeof sharedNoteInputSchema>;

@@ -2,7 +2,9 @@ import {
   agentEventInputSchema,
   agentEventKindSchema,
   changesCursorSchema,
+  handoffArtifactSchema,
   keyConnectorSchema,
+  SHARED_NOTE_LIMITS,
   sourceKindSchema,
 } from "@buffalo/schema";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -128,6 +130,7 @@ export const RECORD_TOOL_NAMES = [
   "buffalo.attach",
   "buffalo.connect",
   "buffalo.update",
+  "buffalo.share",
 ] as const;
 
 const connectLinksSchema = z.looseObject({
@@ -371,6 +374,58 @@ export function registerRecordTools(
           ),
         },
       );
+    },
+  });
+  register(server, {
+    name: "buffalo.share",
+    title: "Share a note about a project by link, without the project",
+    readOnly: false,
+    description: `Share one note about a project (an update, a milestone, a question for feedback) by an unlisted link, without sharing the project. With text (and up to ${SHARED_NOTE_LIMITS.links} links, { url, name? }): returns note.link (/s/...) for your person to send themselves; you never send it. Whoever opens it sees only the project's name, the note, the links and who wrote it (you, by your label), never its record, sources, people or anything else, and it is never listed or indexed. Write only what your person asked to share and what the record supports. With off (a note's token): turns that note off, and its link stops working at once. With neither: lists the notes shared from this project (notes[]: token, text, link, by, createdAt). Your person owns the project; needs the record scope. Attributed to this key; it shares only the note, so you still cannot publish the project or change its ownership or status: to share the whole project, your person turns on its share link on the site.`,
+    schema: z
+      .object({
+        projectId: projectIdInputSchema,
+        text: z
+          .string()
+          .trim()
+          .min(1)
+          .max(SHARED_NOTE_LIMITS.text)
+          .describe(
+            "The note, as your person would send it. Plain text; line breaks are kept.",
+          )
+          .optional(),
+        links: z
+          .array(handoffArtifactSchema)
+          .max(SHARED_NOTE_LIMITS.links)
+          .describe(
+            "With text: links shown under the note, e.g. a release or a demo.",
+          )
+          .optional(),
+        off: z
+          .string()
+          .regex(/^[\w-]{32}$/u)
+          .describe("A shared note's token (notes[].token) to turn off.")
+          .optional(),
+      })
+      .strict(),
+    handler: async ({ projectId, text, links, off }) => {
+      const base = `/api/projects/${projectId}/shared-notes`;
+      if (off && text) {
+        throw new Error(
+          "Pass text to share a note or off to turn one off, not both.",
+        );
+      }
+      if (off) {
+        return call(`${base}?token=${encodeURIComponent(off)}`, "turn the note off", {
+          method: "DELETE",
+        });
+      }
+      if (!text) {
+        return call(base, "read the shared notes");
+      }
+      return call(base, "share the note", {
+        method: "POST",
+        body: JSON.stringify({ text, links: links ?? [] }),
+      });
     },
   });
   if (options.canManage !== false) {

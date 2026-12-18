@@ -204,6 +204,16 @@ export const teamAskSchema = z.discriminatedUnion("kind", [
       projectIds: z.array(id).min(1).max(10),
     })
     .strict(),
+  /**
+   * A team owner's agent makes a one-use invite (two weeks) for the person
+   * named in `label`; they're on the team only once they accept it.
+   */
+  z
+    .object({
+      kind: z.literal("invite"),
+      label: z.string().trim().min(1).max(120),
+    })
+    .strict(),
   /** A join or invite address (`…/projects?join=TOKEN`) or the bare token. */
   z
     .object({
