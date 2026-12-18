@@ -20,9 +20,13 @@ export {
   RECENT_LIMIT,
 } from "./lean.js";
 export { WEEK_TOOL_NAMES } from "./weekTools.js";
-export { NOW_TOOL_NAMES, nowAnswer } from "./nowTool.js";
+export { NOW_TOOL_NAMES, nowAnswer, personSummary } from "./nowTool.js";
 export { nowOf } from "./nowRead.js";
-export { ACCOUNT_TOOL_NAMES, accountAnswer } from "./accountTool.js";
+export {
+  ACCOUNT_TOOL_NAMES,
+  accountAnswer,
+  accountSummary,
+} from "./accountTool.js";
 export { doneOf, goalsOf, goalsSummary, GOAL_LIMIT } from "./goals.js";
 export { yourMoveLine } from "./yourMove.js";
 

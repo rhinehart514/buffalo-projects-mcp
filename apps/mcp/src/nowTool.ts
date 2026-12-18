@@ -68,6 +68,80 @@ function waitsOnFacts(raw: Json | null, projectId: string): NowItem | null {
     : null;
 }
 
+/** Nights and interests the first answer names; the rest are counted. */
+const PERSON_LIMIT = 5;
+
+const personRead = z.looseObject({
+  going: z
+    .array(
+      z.looseObject({
+        event: z.string(),
+        date: z.string(),
+        venue: z.string().nullable().default(null),
+        link: z.string(),
+        bringing: z.string().nullable().default(null),
+      }),
+    )
+    .default([]),
+  interests: z
+    .array(
+      z.looseObject({
+        kind: z.string(),
+        what: z.string(),
+        level: z.string(),
+        link: z.string(),
+      }),
+    )
+    .default([]),
+});
+
+/** What their person already said about themselves: where they're going, what they asked to hear about. */
+export interface NowPerson {
+  readonly going: z.infer<typeof personRead>["going"];
+  readonly interests: z.infer<typeof personRead>["interests"];
+  /** Nights and interests past the ones listed. */
+  readonly more: number;
+}
+
+function personOf(raw: Json | null): NowPerson | null {
+  const person = personRead.safeParse(raw).data;
+  if (!person) {
+    return null;
+  }
+  const going = person.going.slice(0, PERSON_LIMIT);
+  const interests = person.interests.slice(0, PERSON_LIMIT);
+  return {
+    going,
+    interests,
+    more:
+      person.going.length +
+      person.interests.length -
+      going.length -
+      interests.length,
+  };
+}
+
+/** Plain lines for the nights and interests, so an agent never suggests what they already chose. */
+export function personSummary(person: NowPerson | null): string | null {
+  if (!person || person.going.length + person.interests.length === 0) {
+    return null;
+  }
+  const lines = [
+    ...person.going.map(
+      (night) =>
+        `- Going: ${night.event}, ${night.date}${night.venue ? ` at ${night.venue}` : ""}${night.bringing ? `, bringing ${night.bringing}` : ""} (${night.link})`,
+    ),
+    ...person.interests.map(
+      (interest) =>
+        `- ${interest.kind === "organization" ? "Follows" : "Asked to hear about"}: ${interest.what} (${interest.link})`,
+    ),
+    ...(person.more > 0
+      ? [`- ${person.more} more: buffalo.account counts them all.`]
+      : []),
+  ];
+  return ["Already theirs, so don't offer these as new:", ...lines].join("\n");
+}
+
 export interface NowWeek {
   /** Saved searches the person keeps. */
   readonly searches: number;
@@ -91,6 +165,8 @@ export interface NowAnswer {
   readonly projects: number;
   /** Null when this key may not read the person's week. */
   readonly week: NowWeek | null;
+  /** Null when this key may not read its person, or reaches some projects only. */
+  readonly person: NowPerson | null;
   readonly next: string;
 }
 
@@ -121,6 +197,8 @@ export function nowAnswer(input: {
   readonly portfolio: Json | null;
   readonly handoffs: Json | null;
   readonly week: Json | null;
+  /** GET /api/agents/person: their nights and interests. */
+  readonly person?: Json | null;
   /** The project the facts are about, its record and its funding read. */
   readonly focus: {
     readonly id: string;
@@ -150,6 +228,7 @@ export function nowAnswer(input: {
     project,
     projects: rows.length,
     week,
+    person: personOf(input.person ?? null),
     next: nextOf({
       site: input.site,
       project,
@@ -198,7 +277,7 @@ export function registerNowTool(server: McpServer): void {
     {
       title: "What needs you now",
       description:
-        "Call this first in a session. One short answer across everything your person has on Buffalo Projects, also as text before the JSON. `goals`: what they are trying to get done, read from their record and never typed in as a goal: each open handoff, what an agent said in the last half hour it is working on there (an-agent: don't start the same thing), the next Stage of one project (`project`: the one that moved most, or the projectId you pass), each open program with a deadline its facts meet, and the applications they track. Every goal says whose `turn` it is (yours: act with `call` now; your-person: give them `link`; a-source: it moves when a connected source shows it; someone-else), what is `left`, what `closes` it and the date it is due `by`. Dated goals come first. Work the ones that are yours; most close themselves when a source shows the work. Your person changes a goal by changing what it is read from, never here. `done`: what they and their agents finished in the last two weeks, `shown` true when a source's evidence closed it. `now`: facts about that project that are not goals: a repository nothing was read from, what holds it back most, how many funding programs are open to it. `week`: how many rows are new for the jobs and events searches they saved, how many saved things changed, and how many applications they track (null when this key may not read their week). `next` names the calls that go deeper. Facts and calls, never advice. Reads only.",
+        "Call this first in a session. One short answer across everything your person has on Buffalo Projects, also as text before the JSON. `goals`: what they are trying to get done, read from their record and never typed in as a goal: each open handoff, what an agent said in the last half hour it is working on there (an-agent: don't start the same thing), the next Stage of one project (`project`: the one that moved most, or the projectId you pass), each open program with a deadline its facts meet, and the applications they track. Every goal says whose `turn` it is (yours: act with `call` now; your-person: give them `link`; a-source: it moves when a connected source shows it; someone-else), what is `left`, what `closes` it and the date it is due `by`. Dated goals come first. Work the ones that are yours; most close themselves when a source shows the work. Your person changes a goal by changing what it is read from, never here. `done`: what they and their agents finished in the last two weeks, `shown` true when a source's evidence closed it. `now`: facts about that project that are not goals: a repository nothing was read from, what holds it back most, how many funding programs are open to it. `week`: how many rows are new for the jobs and events searches they saved, how many saved things changed, and how many applications they track (null when this key may not read their week). `person`: the nights they already said they're going to and what they follow or asked to hear about, so you never offer those as new (null when this key reaches some projects only). `next` names the calls that go deeper. Facts and calls, never advice. Reads only.",
       inputSchema: schema.shape,
       annotations: { readOnlyHint: true },
     },
@@ -206,10 +285,11 @@ export function registerNowTool(server: McpServer): void {
       const { projectId } = schema.parse(rawInput);
       // Each read is someone's whole answer elsewhere; here a missed one
       // leaves its part out and never fails the first call.
-      const [portfolio, handoffs, week] = await Promise.all([
+      const [portfolio, handoffs, week, person] = await Promise.all([
         call("/api/projects", "read your projects").catch(() => null),
         call("/api/handoffs", "read your handoffs").catch(() => null),
         call("/api/week", "read your person's week").catch(() => null),
+        call("/api/agents/person", "read your person").catch(() => null),
       ]);
       const focusId =
         projectId ??
@@ -230,13 +310,16 @@ export function registerNowTool(server: McpServer): void {
         portfolio,
         handoffs,
         week,
+        person,
         focus: focusId && record ? { id: focusId, record, funding } : null,
       });
+      const theirs = personSummary(answer.person);
       return content(
         answer,
         [
           goalsSummary(answer.goals, answer.done),
           ...(answer.now.length ? [nowSummary(answer.now)] : []),
+          ...(theirs ? [theirs] : []),
           answer.next,
         ].join("\n"),
       );

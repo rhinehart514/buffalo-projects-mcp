@@ -44,6 +44,20 @@ const agentsRead = z.looseObject({
   calls: z.array(z.json()).nullish(),
 });
 
+const personRead = z.looseObject({
+  profile: z
+    .looseObject({
+      name: z.string(),
+      handle: z.string().nullable(),
+      line: z.string().nullable(),
+      page: z.string().nullable(),
+    })
+    .nullable(),
+  going: list,
+  went: list,
+  interests: list,
+});
+
 export interface Held {
   readonly what: string;
   readonly count: number;
@@ -54,6 +68,8 @@ export interface Held {
 }
 
 export interface AccountAnswer {
+  /** Who they are here: name, handle, their one line and their page. Null when unread or not set up. */
+  readonly you: z.infer<typeof personRead>["profile"];
   readonly holds: readonly Held[];
   /** What they told Buffalo Projects they want from it; empty until they say. */
   readonly wants: readonly string[];
@@ -79,6 +95,8 @@ export function accountAnswer(input: {
   readonly handoffs: Json | null;
   readonly week: Json | null;
   readonly agents: Json | null;
+  /** GET /api/agents/person. */
+  readonly person?: Json | null;
 }): AccountAnswer {
   const { site } = input;
   const portfolio = portfolioRead.safeParse(input.portfolio).data;
@@ -86,6 +104,7 @@ export function accountAnswer(input: {
   const handoffs = handoffsRead.safeParse(input.handoffs).data;
   const week = weekRead.safeParse(input.week).data;
   const agents = agentsRead.safeParse(input.agents).data;
+  const person = personRead.safeParse(input.person).data;
   const held = (
     what: string,
     rows: readonly Json[] | undefined,
@@ -94,6 +113,7 @@ export function accountAnswer(input: {
   ): Held[] =>
     rows ? [{ what, count: rows.length, read, page: `${site}${page}` }] : [];
   return {
+    you: person?.profile ?? null,
     holds: [
       ...held(
         "Projects, each with its sources, recorded events and owners' notes",
@@ -133,6 +153,18 @@ export function accountAnswer(input: {
         "/week",
       ),
       ...held(
+        "Nights they said they're going to or went to (others see a count, never their name)",
+        person && [...person.going, ...person.went],
+        "buffalo.now",
+        "/events",
+      ),
+      ...held(
+        "Organizations they follow and jobs or events they asked to hear about, each kept 90 days",
+        person?.interests,
+        "buffalo.now",
+        "/app/settings",
+      ),
+      ...held(
         "Record tools their agents called, kept as a log",
         agents?.calls ?? undefined,
         "buffalo.project { agents: true }",
@@ -153,6 +185,7 @@ export function accountAnswer(input: {
       handoffs ? null : "handoffs",
       week ? null : "their week",
       agents ? null : "their agents",
+      person ? null : "their profile, nights and interests",
     ].filter((part) => part !== null),
     publicly:
       "Nothing about a person is public on Buffalo Projects. A project is private to its people until one of them publishes it.",
@@ -164,7 +197,13 @@ export function accountSummary(answer: AccountAnswer): string {
   const lines = answer.holds.map(
     (held) => `- ${held.count} · ${held.what} (${held.read}; ${held.page})`,
   );
+  const { you } = answer;
   return [
+    ...(you
+      ? [
+          `Your person here: ${you.name}${you.handle ? ` (@${you.handle})` : ""}${you.line ? `. ${you.line}` : ""}`,
+        ]
+      : []),
     "What Buffalo Projects holds about your person:",
     ...lines,
     `- ${answer.agents.length} connected ${answer.agents.length === 1 ? "agent" : "agents"}`,
@@ -182,19 +221,20 @@ export function registerAccountTool(server: McpServer): void {
     {
       title: "What Buffalo Projects holds about your person",
       description:
-        "Call this when your person asks what Buffalo Projects knows about them, who can see it, or how to remove it. `holds`: each kind of thing kept for them, counted, with the tool that reads it in full and the page where they see and change it. `wants`: what they said they want from Buffalo Projects. `agents`: every agent connected to their account, what each may do and when it was last used (you: true is you). `notRead`: parts this key may not read. `publicly` says what is public (nothing about a person) and `change` where only they remove an agent, a project or their whole account. Reads only; you never delete for them.",
+        "Call this when your person asks what Buffalo Projects knows about them, who can see it, or how to remove it. `you`: their name, handle, one line and page here (null when not set up or this key reaches some projects only). `holds`: each kind of thing kept for them, counted, with the tool that reads it in full and the page where they see and change it. `wants`: what they said they want from Buffalo Projects. `agents`: every agent connected to their account, what each may do and when it was last used (you: true is you). `notRead`: parts this key may not read. `publicly` says what is public (nothing about a person) and `change` where only they remove an agent, a project or their whole account. Reads only; you never delete for them.",
       inputSchema: {},
       annotations: { readOnlyHint: true },
     },
     async () => {
       const read = (path: string, action: string) =>
         call(path, action).catch(() => null);
-      const [portfolio, teams, handoffs, week, agents] = await Promise.all([
+      const [portfolio, teams, handoffs, week, agents, person] = await Promise.all([
         read("/api/projects", "read your projects"),
         read("/api/teams", "read your teams"),
         read("/api/handoffs", "read your handoffs"),
         read("/api/week", "read your person's week"),
         read("/api/agents", "read your agents"),
+        read("/api/agents/person", "read your person"),
       ]);
       const answer = accountAnswer({
         site: resolveBaseUrl().replace(/\/+$/u, ""),
@@ -203,6 +243,7 @@ export function registerAccountTool(server: McpServer): void {
         handoffs,
         week,
         agents,
+        person,
       });
       return content(answer, accountSummary(answer));
     },
