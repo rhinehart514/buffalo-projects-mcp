@@ -95,6 +95,175 @@ function compact(raw: Json): Json {
   });
 }
 
+/** How many teams the first read opens to show where their projects stand. */
+const STATES_TEAMS = 5;
+
+const stateRowSchema = z.looseObject({
+  project: z.looseObject({ id: z.string(), name: z.string() }),
+  readings: z.looseObject({
+    focus: z.string(),
+    quiet: z.boolean(),
+    health: z
+      .looseObject({
+        stage: z.string().nullable().catch(null),
+        urgent: z.array(z.looseObject({ fact: z.string() })).default([]),
+      })
+      .optional(),
+  }),
+});
+
+const statesSchema = z.looseObject({
+  link: z.string().optional(),
+  rows: z.array(stateRowSchema),
+});
+
+const teamsSchema = z.looseObject({
+  teams: z.array(
+    z.looseObject({ id: z.string(), name: z.string(), role: z.string() }),
+  ),
+});
+
+/** Where one project in a team stands: its Stage, one fact, and what holds it back. */
+interface ProjectState {
+  id: string;
+  name: string;
+  stage: string | null;
+  focus: string;
+  quiet: boolean;
+  holding: string[];
+}
+
+/** Where each project in a team stands, from the team's table; null when the table didn't read. */
+export function teamStates(
+  table: Json,
+): { link: string | null; projects: ProjectState[] } | null {
+  const parsed = statesSchema.safeParse(table);
+  if (!parsed.success) {
+    return null;
+  }
+  return {
+    link: parsed.data.link ?? null,
+    projects: parsed.data.rows.map((row) => ({
+      id: row.project.id,
+      name: row.project.name,
+      stage: row.readings.health?.stage ?? null,
+      focus: row.readings.focus,
+      quiet: row.readings.quiet,
+      holding: (row.readings.health?.urgent ?? []).map((item) => item.fact),
+    })),
+  };
+}
+
+/** A team's projects in plain lines, one each: a standup an agent can read aloud. */
+export function statesSummary(
+  name: string,
+  projects: readonly ProjectState[],
+): string {
+  if (projects.length === 0) {
+    return `${name}: no projects in it yet. buffalo.team_ask kind put-in asks your person to put theirs in.`;
+  }
+  const lines = projects.map((project) => {
+    const stage = project.stage
+      ? `${project.stage[0]!.toUpperCase()}${project.stage.slice(1)}`
+      : "Stage not read";
+    const quiet = project.quiet ? ", quiet for 14+ days" : "";
+    const held = project.holding[0] ? ` Held back: ${project.holding[0]}.` : "";
+    return `- ${project.name}: ${stage}${quiet}. ${project.focus}${held}`;
+  });
+  return [
+    `${name}: ${projects.length} project${projects.length === 1 ? "" : "s"}.`,
+    ...lines,
+  ].join("\n");
+}
+
+async function readStates(teamId: string) {
+  try {
+    return teamStates(
+      await call(`/api/teams/${encodeURIComponent(teamId)}`, "read the team"),
+    );
+  } catch {
+    // The list still answers when one team's table doesn't read.
+    return null;
+  }
+}
+
+/** Your teams, each with where its projects stand, so one call is a standup. */
+async function teamsWithStates(raw: Json) {
+  const parsed = teamsSchema.safeParse(raw);
+  if (!parsed.success) {
+    return content(raw);
+  }
+  const { teams } = parsed.data;
+  if (teams.length === 0) {
+    return content(
+      raw,
+      "Your person is on no team. To start one with their projects: buffalo.team_ask kind start. To join one: buffalo.team_ask kind join with the link a teammate gave them.",
+    );
+  }
+  const states = await Promise.all(
+    teams.map((team, index) =>
+      index < STATES_TEAMS ? readStates(team.id) : null,
+    ),
+  );
+  const summary = teams
+    .map((team, index) => {
+      const read = states[index];
+      return read
+        ? statesSummary(`${team.name} (${team.role})`, read.projects)
+        : `${team.name} (${team.role}): buffalo.team with teamId ${team.id} reads its projects.`;
+    })
+    .join("\n");
+  return content(
+    jsonSchema.parse({
+      ...parsed.data,
+      teams: teams.map((team, index) => {
+        const read = states[index];
+        return read
+          ? { ...team, link: read.link, projects: read.projects }
+          : team;
+      }),
+    }),
+    `${summary}\nbuffalo.team with a teamId adds its columns, open handoffs and what changed. To bring someone in, a team owner makes a join link on the team's page (link); their agent reads it with buffalo.team_ask kind join.`,
+  );
+}
+
+const joinSchema = z.looseObject({
+  join: z.looseObject({
+    name: z.string(),
+    on: z.boolean(),
+    teamId: z.string().optional(),
+  }),
+});
+
+/** A join link's answer, with what comes next: the team's projects once on it, the two steps before. */
+async function joinAnswer(raw: Json) {
+  const parsed = joinSchema.safeParse(raw);
+  if (!parsed.success) {
+    return content(raw);
+  }
+  const { join } = parsed.data;
+  if (!join.on || !join.teamId) {
+    return content(
+      jsonSchema.parse({
+        ...parsed.data,
+        after: [
+          "Your person opens join.link and says yes there. That is the whole join.",
+          "Then buffalo.team reads the team's projects and where each stands, and you can record on them and take handoffs.",
+          "To bring their own projects in: buffalo.team_ask kind put-in.",
+        ],
+      }),
+      `${join.name}: your person isn't on it yet. They open the link and say yes; you never join for them. After that, buffalo.team shows its projects.`,
+    );
+  }
+  const read = await readStates(join.teamId);
+  return content(
+    read ? jsonSchema.parse({ ...parsed.data, projects: read.projects }) : raw,
+    read
+      ? `Your person is on it. ${statesSummary(join.name, read.projects)}`
+      : undefined,
+  );
+}
+
 const FIELDS = Object.keys(TEAM_FORMULA_FIELDS).join(", ");
 
 /** appUri: the card a host draws buffalo.team in, when it draws MCP Apps. */
@@ -103,7 +272,7 @@ export function registerTeamTools(server: McpServer, appUri?: string): void {
     "buffalo.team",
     {
       title: "Read your teams, or one team's table",
-      description: `Without teamId: the teams your person is on (teams[].id, name, role). With teamId: the team's table. rows: each project in the team with focus (one plain fact), quiet (14+ days without progress), stage, holding (at most three plain facts about what holds it back, the biggest first), measures (${FIELDS}; read only from evidence its connected sources wrote, never typed), weekDays and weekEvents over twelve weeks (oldest first), and cells: one per column, a formula's computed value, or a value someone wrote with who wrote it (by.kind person or agent, by.name). columns: the team's columns (kind value: written by people and agents; kind formula: computed from the measures). readings: how many projects the team is really working on (1 ÷ Σ share², from days with progress and from raw activity, now and per week) and where its days went (each project's share of days with progress). groupings: saved views; pass grouping to get view.groups, each a list of projectIds in the view's order. people: who is on the team; everyone on it works on every project in it (reads its record, records on it, takes handoffs). open: every open handoff on the team's projects (ask, from, to, turn, next, link). cursor: pass it back as since to also get changes, everything recorded on the team's projects after it (oldest first, each with its projectId), so you catch up on the whole team in one call; changes from the last minute can come again, skip ids you have. link: the team's page for your person. An empty team or a missing column: ask your person with buffalo.team_ask. For a standup, this one call is enough: open one project with buffalo.project only to go deeper. Nothing here measures a person. Needs the team scope; a key limited to some projects reads only their rows.`,
+      description: `Without teamId: the teams your person is on (teams[].id, name, role), each with projects: where every project in it stands (stage, focus, quiet, holding) and link, the team's page. With teamId: the team's table. rows: each project in the team with focus (one plain fact), quiet (14+ days without progress), stage, holding (at most three plain facts about what holds it back, the biggest first), measures (${FIELDS}; read only from evidence its connected sources wrote, never typed), weekDays and weekEvents over twelve weeks (oldest first), and cells: one per column, a formula's computed value, or a value someone wrote with who wrote it (by.kind person or agent, by.name). columns: the team's columns (kind value: written by people and agents; kind formula: computed from the measures). readings: how many projects the team is really working on (1 ÷ Σ share², from days with progress and from raw activity, now and per week) and where its days went (each project's share of days with progress). groupings: saved views; pass grouping to get view.groups, each a list of projectIds in the view's order. people: who is on the team; everyone on it works on every project in it (reads its record, records on it, takes handoffs). open: every open handoff on the team's projects (ask, from, to, turn, next, link). cursor: pass it back as since to also get changes, everything recorded on the team's projects after it (oldest first, each with its projectId), so you catch up on the whole team in one call; changes from the last minute can come again, skip ids you have. link: the team's page for your person. An empty team or a missing column: ask your person with buffalo.team_ask. For a standup, this one call is enough: open one project with buffalo.project only to go deeper. Nothing here measures a person. Needs the team scope; a key limited to some projects reads only their rows.`,
       inputSchema: {
         teamId: teamIdSchema.optional(),
         grouping: idSchema
@@ -122,7 +291,7 @@ export function registerTeamTools(server: McpServer, appUri?: string): void {
     },
     async ({ teamId, grouping, since }) => {
       if (!teamId) {
-        return content(await call("/api/teams", "read your teams"));
+        return teamsWithStates(await call("/api/teams", "read your teams"));
       }
       const base = `/api/teams/${encodeURIComponent(teamId)}`;
       const [table, catchUp] = await Promise.all([
@@ -138,7 +307,16 @@ export function registerTeamTools(server: McpServer, appUri?: string): void {
       const read = compact(table);
       const extra = catchUpSchema.safeParse(catchUp).data;
       const fields = z.record(z.string(), z.json()).safeParse(read).data;
-      return content(fields && extra ? { ...fields, ...extra } : read);
+      const states = teamStates(table);
+      const named = z
+        .looseObject({ team: z.looseObject({ name: z.string() }) })
+        .safeParse(table).data;
+      return content(
+        fields && extra ? { ...fields, ...extra } : read,
+        states && named
+          ? statesSummary(named.team.name, states.projects)
+          : undefined,
+      );
     },
   );
   server.registerTool(
@@ -210,17 +388,14 @@ export function registerTeamTools(server: McpServer, appUri?: string): void {
             : kind === "start"
               ? { kind, name, projectIds: projectIds ?? [] }
               : { kind, link };
-      return content(
-        await call(
-          onTeam
-            ? `/api/teams/${encodeURIComponent(teamId!)}/asks`
-            : "/api/teams/asks",
-          kind === "join"
-            ? "read the join link"
-            : "ask your person about the team",
-          { method: "POST", body: JSON.stringify(body) },
-        ),
+      const answer = await call(
+        onTeam
+          ? `/api/teams/${encodeURIComponent(teamId!)}/asks`
+          : "/api/teams/asks",
+        kind === "join" ? "read the join link" : "ask your person about the team",
+        { method: "POST", body: JSON.stringify(body) },
       );
+      return kind === "join" ? joinAnswer(answer) : content(answer);
     },
   );
   server.registerTool(
