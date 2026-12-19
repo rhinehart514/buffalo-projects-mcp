@@ -1,0 +1,23 @@
+{
+  "name": "buffalo-projects",
+  "version": "0.5.0",
+  "description": "Your Buffalo Projects from Claude Code: see what needs you, bring the repo you're in in as a project, hand off work to your team, and find Buffalo and Western New York jobs, events and startup funding, each with its source.",
+  "author": {
+    "name": "Buffalo Projects",
+    "email": "hi@buffaloprojects.com",
+    "url": "https://buffaloprojects.com"
+  },
+  "homepage": "https://buffaloprojects.com/developers",
+  "repository": "https://github.com/rhinehart514/buffalo-projects-mcp",
+  "privacyPolicyUrl": "https://buffaloprojects.com/legal/privacy",
+  "license": "MIT",
+  "keywords": [
+    "buffalo",
+    "western-new-york",
+    "projects",
+    "teams",
+    "jobs",
+    "events",
+    "startup-funding"
+  ]
+}

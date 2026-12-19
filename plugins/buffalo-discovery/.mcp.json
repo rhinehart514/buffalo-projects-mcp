@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "buffalo": {
+      "type": "http",
+      "url": "https://buffaloprojects.com/mcp?via=claude-plugin"
+    }
+  }
+}

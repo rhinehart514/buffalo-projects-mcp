@@ -10,25 +10,19 @@
     {
       "name": "buffalo-projects",
       "source": "./plugins/buffalo-discovery",
-      "description": "Find source-backed Buffalo and Western New York jobs, upcoming events, and the startup funding, accelerators and founder events open now, with links to the original sources.",
-      "version": "0.4.0",
+      "description": "Your Buffalo Projects from Claude Code: see what needs you, bring the repo you're in in as a project, hand off work to your team, and find Buffalo and Western New York jobs, events and startup funding, each with its source.",
+      "version": "0.5.0",
       "homepage": "https://buffaloprojects.com/developers",
       "license": "MIT",
       "keywords": [
         "buffalo",
         "western-new-york",
+        "projects",
+        "teams",
         "jobs",
         "events",
-        "public-discovery",
-        "startup-funding",
-        "founders"
-      ],
-      "mcpServers": {
-        "buffalo": {
-          "type": "http",
-          "url": "https://buffaloprojects.com/mcp?via=claude-plugin"
-        }
-      }
+        "startup-funding"
+      ]
     }
   ]
 }

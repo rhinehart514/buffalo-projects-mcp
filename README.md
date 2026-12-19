@@ -17,7 +17,7 @@ The JSON API and open data files need no key: see [the developer docs](https://b
 - `apps/mcp`: the project record tools the server runs.
 - `apps/cli`: the `buffalo` command.
 - `packages/*`: the shared schema and HTTP client both use.
-- `plugins/buffalo-discovery`: the plugin for finding Buffalo jobs, events and open startup funding from an AI assistant (Claude Code, Codex, ChatGPT).
+- `plugins/buffalo-discovery`: the plugin. In Claude Code it reads and keeps your own projects, teams and handoffs, and finds Buffalo jobs, events and open startup funding; in ChatGPT and Codex it finds jobs, events and funding.
 - `tools/oxlint`: lint rules we use to keep agent-written TypeScript honest.
 
 ## Develop

@@ -1,7 +1,7 @@
 {
   "name": "buffalo-projects",
-  "version": "0.4.0",
-  "description": "Find source-backed Buffalo and Western New York jobs, upcoming events, and the startup funding, accelerators and founder events open now, with links to the original sources.",
+  "version": "0.5.0",
+  "description": "Your Buffalo Projects from Claude Code: see what needs you, bring the repo you're in in as a project, hand off work to your team, and find Buffalo and Western New York jobs, events and startup funding, each with its source.",
   "mcpServers": {
     "buffalo": {
       "httpUrl": "https://buffaloprojects.com/mcp?via=gemini-extension"

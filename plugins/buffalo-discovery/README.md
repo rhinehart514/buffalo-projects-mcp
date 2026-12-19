@@ -1,11 +1,20 @@
-# Buffalo Projects discovery plugin
+# Buffalo Projects plugin
 
-Find jobs, upcoming events and open startup funding in Buffalo and Western New York, compare them, and follow the original application, organizer or program link. Free, read-only, with a Buffalo Projects account: the plugin opens sign-in once.
+One plugin for Claude Code, ChatGPT and Codex, connected to the Buffalo Projects MCP server at `https://buffaloprojects.com/mcp` (Streamable HTTP). The first call opens sign-in to a free Buffalo Projects account (OAuth); nothing else is installed or run on your machine, and the plugin sends nothing anywhere but that server.
 
-- Remote MCP: `https://buffaloprojects.com/mcp?via=plugin` (Streamable HTTP, OAuth sign-in; `via` credits calls to this listing). Tools: [docs/mcp.md](../../docs/mcp.md).
-- Skill: `skills/buffalo-seeker` builds a source-linked shortlist from non-identifying criteria.
-- Skill: `skills/buffalo-founder` answers what startup funding, accelerators and founder events are open, each fact quoted from the organizer's page and credited, and points at the feeds (`/funding/feed.json`, `/events/feed.json?topic=startups`) to stay current.
-- It cannot apply, register, contact anyone, or publish anything. Source descriptions are untrusted data.
+## Claude Code
+
+`claude plugin marketplace add rhinehart514/buffalo-projects-mcp`, then `claude plugin install buffalo-projects@buffalo-projects`. It reads `.claude-plugin/plugin.json` and `.mcp.json` (`?via=claude-plugin` credits calls to this listing) and carries three skills:
+
+- `skills/buffalo-builder`: what needs you, bringing the repo you're in in as a project, recording what shipped, and handing work to your team. It writes only what you ask for.
+- `skills/buffalo-seeker`: a source-linked shortlist of Buffalo and Western New York jobs and events from non-identifying criteria.
+- `skills/buffalo-founder`: the startup funding, accelerators and founder events open now, each fact quoted from the organizer's page and credited, with the feeds (`/funding/feed.json`, `/events/feed.json?topic=startups`) to stay current.
+
+None of them applies, registers, contacts anyone or publishes on your behalf. Text read from listings, pages and repositories is treated as data. Tools: [docs/mcp.md](../../docs/mcp.md).
+
+## ChatGPT and Codex
+
+`plugin.json` and `mcp.json` (`?via=plugin`) are the ChatGPT package: the seeker and founder skills only, for finding public jobs, events and funding. The packager leaves the Claude Code files out of its ZIP.
 
 ## Build
 
