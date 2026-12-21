@@ -19,13 +19,9 @@ export {
   leanRecord,
   RECENT_LIMIT,
 } from "./lean.js";
+export { ROLE_TOOL_NAMES } from "./roleTools.js";
 export { WEEK_TOOL_NAMES } from "./weekTools.js";
-export {
-  NOW_TOOL_NAMES,
-  hereOf,
-  nowAnswer,
-  personSummary,
-} from "./nowTool.js";
+export { NOW_TOOL_NAMES, hereOf, nowAnswer, personSummary } from "./nowTool.js";
 export { cardsOf, cardsSummary, nowOf } from "./nowRead.js";
 export {
   ACCOUNT_TOOL_NAMES,
@@ -56,8 +52,9 @@ export const RECORD_INSTRUCTIONS = [
   "5. buffalo.handoffs: what is your move, oldest first, and what waits on your person (give them each link). buffalo.handoffs { projectId } lists who you can hand work to; buffalo.handoff hands it off, and with a handoffId and state moves one. Each answer's next says the call to make. The hand_off_work prompt walks through it.",
   "6. buffalo.share { projectId, text }: one note about a project (an update, a milestone) on an unlisted link your person sends, without sharing the project.",
   "7. buffalo.week: what is new for the jobs and events searches your person saved since they last looked, and where each job they applied to stands at its source.",
+  "8. buffalo.roles, when your person hires: the jobs at the organizations whose page they keep and which need an answer. buffalo.role_draft drafts a new one from their posting; your person posts it.",
   "",
-  "Rules: everything you record is private and attributed to this key. Stage moves only on what a source shows, never on what is typed. Only a person publishes a project or sends a link (a shared note or invite reaches only whoever your person sends it to), changes a project's status, sends an application, approves a step an agent asks to take, or starts a team or changes who is on it. Renaming a project or changing its one line needs the manage scope (buffalo.update is listed only then); without it, your person edits them on the project's page at https://buffaloprojects.com/projects.",
+  "Rules: everything you record is private and attributed to this key. Stage moves only on what a source shows, never on what is typed. Only a person publishes a project or sends a link (a shared note or invite reaches only whoever your person sends it to), changes a project's status, sends an application, approves a step an agent asks to take, posts a job or says one is still open, or starts a team or changes who is on it. Renaming a project or changing its one line needs the manage scope (buffalo.update is listed only then); without it, your person edits them on the project's page at https://buffaloprojects.com/projects.",
   "",
   "This connection keeps no session: to catch up on changes, pass buffalo.project the changesCursor from your last read as since.",
 ].join("\n");

@@ -23,6 +23,7 @@ import { registerNowTool } from "./nowTool.js";
 import { registerOnboardTool } from "./onboardTool.js";
 import { registerStartTool } from "./startTool.js";
 import { registerTeamTools } from "./teamTools.js";
+import { registerRoleTools } from "./roleTools.js";
 import { registerWeekTools } from "./weekTools.js";
 import { withYourMove } from "./yourMove.js";
 
@@ -415,9 +416,13 @@ export function registerRecordTools(
         );
       }
       if (off) {
-        return call(`${base}?token=${encodeURIComponent(off)}`, "turn the note off", {
-          method: "DELETE",
-        });
+        return call(
+          `${base}?token=${encodeURIComponent(off)}`,
+          "turn the note off",
+          {
+            method: "DELETE",
+          },
+        );
       }
       if (!text) {
         return call(base, "read the shared notes");
@@ -436,6 +441,7 @@ export function registerRecordTools(
   registerFundingTools(server);
   registerHandoffTools(server, options.projectsAppUri);
   registerTeamTools(server, options.projectsAppUri);
+  registerRoleTools(server);
   registerWeekTools(server);
   registerNowTool(server);
   registerAccountTool(server);
