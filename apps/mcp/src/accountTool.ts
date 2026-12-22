@@ -144,13 +144,13 @@ export function accountAnswer(input: {
         "Saved jobs and events searches",
         week?.searches,
         "buffalo.week",
-        "/week",
+        "/saved",
       ),
       ...held(
         "Jobs whose apply link they opened",
         week?.applications,
         "buffalo.week",
-        "/week",
+        "/saved",
       ),
       ...held(
         "Nights they said they're going to or went to (others see a count, never their name)",
@@ -228,14 +228,15 @@ export function registerAccountTool(server: McpServer): void {
     async () => {
       const read = (path: string, action: string) =>
         call(path, action).catch(() => null);
-      const [portfolio, teams, handoffs, week, agents, person] = await Promise.all([
-        read("/api/projects", "read your projects"),
-        read("/api/teams", "read your teams"),
-        read("/api/handoffs", "read your handoffs"),
-        read("/api/week", "read your person's week"),
-        read("/api/agents", "read your agents"),
-        read("/api/agents/person", "read your person"),
-      ]);
+      const [portfolio, teams, handoffs, week, agents, person] =
+        await Promise.all([
+          read("/api/projects", "read your projects"),
+          read("/api/teams", "read your teams"),
+          read("/api/handoffs", "read your handoffs"),
+          read("/api/week", "read your person's week"),
+          read("/api/agents", "read your agents"),
+          read("/api/agents/person", "read your person"),
+        ]);
       const answer = accountAnswer({
         site: resolveBaseUrl().replace(/\/+$/u, ""),
         portfolio,

@@ -12,7 +12,9 @@ export function cappedLimit(max: number, fallback: number) {
     .min(1)
     .transform((value) => Math.min(value, max))
     .default(fallback)
-    .describe(`Results per page, default ${fallback}, at most ${max}; a larger number returns ${max}.`);
+    .describe(
+      `Results per page, default ${fallback}, at most ${max}; a larger number returns ${max}.`,
+    );
 }
 
 export const OPPORTUNITY_KINDS = [
@@ -141,11 +143,10 @@ export const searchJobsMcpInputSchema = z
     opportunityKind: z
       .enum(OPPORTUNITY_KINDS)
       .optional()
-      .describe("Only this kind of opening, such as internship or civil_service_exam."),
-    sector: z
-      .enum(SECTORS)
-      .optional()
-      .describe("Only this employer sector."),
+      .describe(
+        "Only this kind of opening, such as internship or civil_service_exam.",
+      ),
+    sector: z.enum(SECTORS).optional().describe("Only this employer sector."),
     workMode: z
       .enum(WORK_MODES)
       .optional()
@@ -254,7 +255,9 @@ export const searchJobsMcpInputSchema = z
       .min(1)
       .max(512)
       .optional()
-      .describe("pagination.nextCursor from the previous page, to continue the same search."),
+      .describe(
+        "pagination.nextCursor from the previous page, to continue the same search.",
+      ),
     limit: cappedLimit(JOB_SEARCH_MAX_LIMIT, JOB_SEARCH_DEFAULT_LIMIT),
     detail: z
       .enum(["summary", "full"])
@@ -343,7 +346,9 @@ export const searchEventsMcpInputSchema = z
       .string()
       .max(120)
       .optional()
-      .describe("Organizer, host, or event series text, such as a meetup or venue name."),
+      .describe(
+        "Organizer, host, or event series text, such as a meetup or venue name.",
+      ),
     venue: z
       .string()
       .trim()
@@ -369,7 +374,7 @@ export const searchEventsMcpInputSchema = z
     newSince: validDate
       .optional()
       .describe(
-        "Only events Buffalo Projects first listed after this time, as buffaloprojects.com/new-this-week lists them. To check for new events, pass coverage.generatedAt from your previous search.",
+        "Only events Buffalo Projects first listed after this time, as buffaloprojects.com/events?new=1 lists them. To check for new events, pass coverage.generatedAt from your previous search.",
       ),
     offset: z
       .number()
