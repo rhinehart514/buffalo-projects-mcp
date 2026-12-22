@@ -18,7 +18,7 @@ import { call, type Json } from "./hosted.js";
  */
 
 const PREVIEW_HELP =
-  "true: write nothing. Answers what this call would send and who would see it, so you can show your person first. Call again without it to write.";
+  "true: write nothing; answers what this call would send and who would see it, to show your person first.";
 
 const inputFields = z.record(z.string(), z.instanceof(z.ZodType));
 const argsSchema = z.record(z.string(), z.json());
@@ -51,9 +51,7 @@ export async function seenBy(projectId: Json | undefined): Promise<string> {
   const names = Object.values(read.people).flatMap((person) =>
     person.name ? [person.name] : [],
   );
-  const who = names.length
-    ? names.join(", ")
-    : "the people on the project";
+  const who = names.length ? names.join(", ") : "the people on the project";
   return `On ${read.project?.name ?? id}: ${who}, and their agents. Attributed to this key. Nothing here is public.`;
 }
 

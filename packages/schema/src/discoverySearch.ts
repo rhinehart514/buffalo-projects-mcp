@@ -12,9 +12,7 @@ export function cappedLimit(max: number, fallback: number) {
     .min(1)
     .transform((value) => Math.min(value, max))
     .default(fallback)
-    .describe(
-      `Results per page, default ${fallback}, at most ${max}; a larger number returns ${max}.`,
-    );
+    .describe(`Results per page: default ${fallback}, most ${max}.`);
 }
 
 export const OPPORTUNITY_KINDS = [
@@ -230,9 +228,7 @@ export const searchJobsMcpInputSchema = z
     shift: z
       .enum(JOB_SHIFTS)
       .optional()
-      .describe(
-        "Only openings whose posting states this shift.",
-      ),
+      .describe("Only openings whose posting states this shift."),
     entryLevel: z
       .boolean()
       .optional()

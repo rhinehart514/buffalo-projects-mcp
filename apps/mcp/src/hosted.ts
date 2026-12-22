@@ -69,6 +69,4 @@ export const projectIdInputSchema = z
   .min(1)
   .max(128)
   .regex(/^[A-Za-z0-9_-]+$/u)
-  .describe(
-    "The project's id: projects[].project.id from buffalo.project called without one.",
-  );
+  .describe("projects[].project.id from buffalo.project called without one.");
