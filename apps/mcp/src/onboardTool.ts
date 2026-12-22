@@ -2,6 +2,7 @@ import { RECORD_LIMITS } from "@buffalo/schema";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 
+import { READS } from "./annotations.js";
 import { content } from "./format.js";
 import { call } from "./hosted.js";
 import { START_MAX, TAKEN_HINT } from "./startTool.js";
@@ -415,13 +416,9 @@ export function registerOnboardTool(server: McpServer, appUri?: string): void {
     "buffalo.onboard",
     {
       title: "Plan bringing projects in",
-      description: `Read-only: writes nothing. Call it first when your person says to bring a project in or set up their team, and when you are working in a repo that buffalo.now does not show. Send the repos and sites your person really has (the repo you are in, the ones they name, gh repo list; never a sample or test project): candidates, each { clientId, name, line?, repo?, site?, pushedAt?, fork?, archived? }. Returns candidates newest push first, each with status new (not on Buffalo Projects), yours (already one of their projects: projectId), taken (on someone else's project; whose stays private) or invalid (the address can't be read; note says why), and setAside when a new one looks like a fork, a profile repo, a placeholder or a second copy of something they have; projects (their own, each with the team it is in), leftovers (their own projects that look like placeholders or share a name), teams (each with role and link), wants (what they said they want from Buffalo), and steps in order: projects (buffalo.start with the one or two they are working on now, never the whole list; choices offers the ${PICK_NOW} newest by clientId), team (start one or join one with a link, their choice), put-in (their projects into their team), each with done, says and the exact call. next names the open step. This is not a one-time import: call it again whenever your person starts on something new, with that one repo or site. Then apply with buffalo.start and buffalo.team_ask. You cannot publish or change a project's ownership or status.`,
+      description: `Read-only: writes nothing. Call it first when your person says to bring in a project or set up a team, and when you are working in a repo buffalo.now does not show. Send candidates your person really has (the repo you are in, ones they name, gh repo list; never a sample). Each comes back with status: new, yours (already a project: projectId), taken (someone else's; whose stays private) or invalid (note says why), and setAside when it looks like a fork, placeholder or second copy. Also their projects, leftovers (ones that look like placeholders), teams, wants, and steps in order: projects (buffalo.start with the one or two they are working on now, never the whole list; choices offers the ${PICK_NOW} newest), team, put-in. Each step has done, says and the exact call; next names the open one. Call it again whenever your person starts something new. You cannot publish or change a project's ownership or status.`,
       inputSchema,
-      annotations: {
-        readOnlyHint: true,
-        destructiveHint: false,
-        idempotentHint: true,
-      },
+      annotations: READS,
       _meta: appUri
         ? { ui: { resourceUri: appUri, visibility: ["model", "app"] } }
         : undefined,

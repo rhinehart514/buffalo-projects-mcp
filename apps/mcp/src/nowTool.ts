@@ -1,7 +1,9 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 
+import { briefingText } from "./briefing.js";
 import { resolveBaseUrl } from "./context.js";
+import { READS } from "./annotations.js";
 import { content } from "./format.js";
 import { call, projectIdInputSchema, type Json } from "./hosted.js";
 import {
@@ -364,6 +366,40 @@ function nextOf(input: {
   return lines.filter((line) => line !== null).join(" ");
 }
 
+/** The check-in's own reads: it skips the week, the cards and the person. */
+async function readBriefing(projectId: string | undefined): Promise<string> {
+  // Without the project list there is nothing true to say, so this one throws.
+  const [portfolio, handoffs] = await Promise.all([
+    call("/api/projects", "read your projects"),
+    call("/api/handoffs", "read your handoffs").catch(() => null),
+  ]);
+  const rows = portfolioRead.parse(portfolio).projects;
+  const row = projectId
+    ? rows.find((candidate) => candidate.project.id === projectId)
+    : busiestRow(rows);
+  if (projectId && !row) {
+    throw new Error(
+      `No project ${projectId} reaches this key. buffalo.project with no arguments lists the ones that do.`,
+    );
+  }
+  const [record, funding] = row
+    ? await Promise.all([
+        call(`/api/projects/${row.project.id}`, "read the project").catch(
+          () => null,
+        ),
+        call(`/api/projects/${row.project.id}/funding`, "read funding").catch(
+          () => null,
+        ),
+      ])
+    : [null, null];
+  return briefingText({
+    site: resolveBaseUrl().replace(/\/+$/u, ""),
+    handoffs,
+    focus: row ? { name: row.project.name, record, funding } : null,
+    at: new Date(),
+  });
+}
+
 export function registerNowTool(server: McpServer): void {
   const schema = z
     .object({
@@ -381,6 +417,12 @@ export function registerNowTool(server: McpServer): void {
         .describe(
           "The repo you are working in right now, owner/name or its GitHub URL. Its project becomes the one the facts are about; a repo not here yet is offered once.",
         ),
+      brief: z
+        .boolean()
+        .optional()
+        .describe(
+          "true for a check-in your person did not ask for just now, such as a morning brief or a scheduled run: a few lines of text and no JSON, with one change, one deadline and one thing only they can answer. repo is not read.",
+        ),
     })
     .strict();
   server.registerTool(
@@ -388,12 +430,17 @@ export function registerNowTool(server: McpServer): void {
     {
       title: "What needs you now",
       description:
-        "Call this first in a session. One short answer across everything your person has on Buffalo Projects, also as text before the JSON. `goals`: what they are trying to get done, read from their record and never typed in as a goal: each open handoff, what an agent said in the last half hour it is working on there (an-agent: don't start the same thing), the next Stage of one project (`project`: the one that moved most, or the projectId you pass), each open program with a deadline its facts meet, and the applications they track. Every goal says whose `turn` it is (yours: act with `call` now; your-person: give them `link`; a-source: it moves when a connected source shows it; someone-else), what is `left`, what `closes` it and the date it is due `by`. Dated goals come first. Work the ones that are yours; most close themselves when a source shows the work. Your person changes a goal by changing what it is read from, never here. `done`: what they and their agents finished in the last two weeks, `shown` true when a source's evidence closed it. `now`: facts about that project that are not goals: a repository nothing was read from, what holds it back most, how many funding programs are open to it. `cards`: Needs you, the cards at the top of their Projects screen, the same items in the same order with the same `key`, so you and your person read one list: whose `turn` it is there (your-person, someone-else, an-agent) and `who`, how many `days` it has waited, the word on its `button` and the `link` it opens for them, what `closes` it by itself, and the `call` that reads or acts on what it is about; act on a card only when your person says so (null when it could not be read). `week`: how many rows are new for the jobs and events searches they saved, how many saved things changed, and how many applications they track (null when this key may not read their week). `person`: the nights they already said they're going to and what they follow or asked to hear about, so you never offer those as new (null when this key reaches some projects only). `here`: pass `repo`, the one you are working in, and it says whether that repo is already one of their projects (then the facts are about it) or new (ask your person once, then send its `call`); this is how a new project gets picked up, one at a time, never as a list. `next` names the calls that go deeper. Facts and calls, never advice. Reads only.",
+        "Call this first in a session: one short answer across everything your person has here, as text and JSON. `goals`: what is in play (open handoffs, the next Stage of `project`, program deadlines, tracked applications, and what another agent is on right now, so you don't start it too), dated ones first. Each says whose `turn` it is (yours: act with `call`; your-person: give them `link`; a-source: it closes when a connected source shows the work), what is `left` and what `closes` it. `cards`: the Needs you cards on their Projects screen, in the same order; act on one only when they say so. `done`: finished in the last two weeks. `now`: facts about the project. `week`: how much is new for their saved searches. `person`: nights they're going to and what they follow, so you don't offer those as new. A part is null when this key may not read it. Pass `repo`, the one you are working in: `here` says whether it is already a project, or new (ask your person once, then send its `call`). For a morning brief or a scheduled check-in, pass `brief: true`: a few lines instead of all this. Facts and calls, never advice. Reads only.",
       inputSchema: schema.shape,
-      annotations: { readOnlyHint: true },
+      annotations: READS,
     },
     async (rawInput) => {
-      const { projectId, repo } = schema.parse(rawInput);
+      const { projectId, repo, brief } = schema.parse(rawInput);
+      if (brief) {
+        return {
+          content: [{ type: "text", text: await readBriefing(projectId) }],
+        };
+      }
       // Each read is someone's whole answer elsewhere; here a missed one
       // leaves its part out and never fails the first call.
       const [portfolio, handoffs, week, person, queue, planned] =

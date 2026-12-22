@@ -1,6 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 
+import { READS, WRITES } from "./annotations.js";
 import { content } from "./format.js";
 import { call } from "./hosted.js";
 
@@ -20,7 +21,7 @@ export function registerRoleTools(server: McpServer): void {
       description:
         "For a person who hires: each organization whose page they keep (organizations[].id, name, page) and its jobs. state is listed (read from the employer's site), posted, down (nobody said it was still open), filled, closed or draft; standing says it in words. Give your person the page to answer still hiring or filled, or to post a draft: you can't. To look for work use search_jobs.",
       inputSchema: {},
-      annotations: { readOnlyHint: true },
+      annotations: READS,
     },
     async () =>
       content(await call("/api/agents/roles", "read your person's roles")),
@@ -50,11 +51,7 @@ export function registerRoleTools(server: McpServer): void {
         location: z.string().min(1).max(160).optional(),
         apply: z.string().min(3).max(2000).optional(),
       },
-      annotations: {
-        readOnlyHint: false,
-        destructiveHint: false,
-        idempotentHint: true,
-      },
+      annotations: WRITES,
     },
     async (draft) =>
       content(

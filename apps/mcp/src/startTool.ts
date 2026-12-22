@@ -2,6 +2,7 @@ import { RECORD_LIMITS } from "@buffalo/schema";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 
+import { WRITES_OUTSIDE } from "./annotations.js";
 import { content } from "./format.js";
 import { call, type Json } from "./hosted.js";
 
@@ -182,15 +183,11 @@ export function registerStartTool(server: McpServer): void {
     "buffalo.start",
     {
       title: "Start projects",
-      description: `Bring your person's projects into Buffalo Projects: up to ${START_MAX} per call, each with a name, one line, and optionally its GitHub repo and site, attached and read now so its charts (twelve weeks of commits, releases and deploys) fill today. Call buffalo.onboard first: it says which of their repos and sites are new, and start only the ones your person picked from that list, never your own pick, and never a sample or test project to see if it works. Each project is private and owned by your person; nothing becomes public. Idempotent by clientId. A repo already on one of their projects returns that project (started: false); one another project has shown to be its own is refused. A repo your person did not sign in to GitHub as the owner of is still read, and its sources entry says what shows it is theirs. A private repo comes back unreadable; when its sources entry carries install, that link is where your person installs the Buffalo Projects GitHub app so it is read, and its says gives the steps. If remaining is not empty, call again. You cannot publish or change a project's ownership or status.`,
+      description: `Start projects, up to ${START_MAX} a call: each with a name, one line, and its GitHub repo and site if it has them, read now so its charts fill today. Call buffalo.onboard first and start only the ones your person picked, never your own pick or a sample to see if it works. Each is private and owned by your person; nothing becomes public. Idempotent by clientId: a repo already on one of their projects returns that project (started: false); one another project confirmed is refused. Each sources entry's says gives the next step for a private repo (install) or one not shown to be theirs. If remaining is not empty, call again. You cannot publish or change a project's ownership or status.`,
       inputSchema: {
         projects: z.array(startItemSchema).min(1).max(START_MAX),
       },
-      annotations: {
-        readOnlyHint: false,
-        destructiveHint: false,
-        idempotentHint: true,
-      },
+      annotations: WRITES_OUTSIDE,
     },
     async (rawInput) => {
       const { projects } = z

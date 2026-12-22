@@ -2,6 +2,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 
 import { resolveBaseUrl } from "./context.js";
+import { READS } from "./annotations.js";
 import { content } from "./format.js";
 import { call, type Json } from "./hosted.js";
 
@@ -41,7 +42,9 @@ const agentsRead = z.looseObject({
       }),
     )
     .default([]),
-  calls: z.array(z.json()).nullish(),
+  // Null when that read failed. Read as a bare list this failed the whole
+  // parse, and a person with two agents was told they had none (12/22).
+  calls: z.looseObject({ calls: list }).nullish(),
 });
 
 const personRead = z.looseObject({
@@ -73,14 +76,16 @@ export interface AccountAnswer {
   readonly holds: readonly Held[];
   /** What they told Buffalo Projects they want from it; empty until they say. */
   readonly wants: readonly string[];
-  /** Every agent connected to their account, and what each may do. */
-  readonly agents: readonly {
-    readonly name: string;
-    readonly via: string | null;
-    readonly may: readonly string[];
-    readonly lastUsedAt: string | null;
-    readonly you: boolean;
-  }[];
+  /** Every agent connected to their account, and what each may do. Null when unread. */
+  readonly agents:
+    | readonly {
+        readonly name: string;
+        readonly via: string | null;
+        readonly may: readonly string[];
+        readonly lastUsedAt: string | null;
+        readonly you: boolean;
+      }[]
+    | null;
   /** Parts this key may not read, so they are not counted here. */
   readonly notRead: readonly string[];
   readonly publicly: string;
@@ -165,20 +170,21 @@ export function accountAnswer(input: {
         "/app/settings",
       ),
       ...held(
-        "Record tools their agents called, kept as a log",
-        agents?.calls ?? undefined,
+        "Record tools their agents called lately, from a log kept 30 days",
+        agents?.calls?.calls,
         "buffalo.project { agents: true }",
         "/agents",
       ),
     ],
     wants: week?.wants ?? [],
-    agents: (agents?.agents ?? []).map((agent) => ({
-      name: agent.name,
-      via: agent.via ?? null,
-      may: agent.scopes,
-      lastUsedAt: agent.lastUsedAt ?? null,
-      you: agent.you,
-    })),
+    agents:
+      agents?.agents.map((agent) => ({
+        name: agent.name,
+        via: agent.via ?? null,
+        may: agent.scopes,
+        lastUsedAt: agent.lastUsedAt ?? null,
+        you: agent.you,
+      })) ?? null,
     notRead: [
       portfolio ? null : "projects",
       teams ? null : "teams",
@@ -206,9 +212,15 @@ export function accountSummary(answer: AccountAnswer): string {
       : []),
     "What Buffalo Projects holds about your person:",
     ...lines,
-    `- ${answer.agents.length} connected ${answer.agents.length === 1 ? "agent" : "agents"}`,
+    ...(answer.agents
+      ? [
+          `- ${answer.agents.length} connected ${answer.agents.length === 1 ? "agent" : "agents"}`,
+        ]
+      : []),
     ...(answer.notRead.length
-      ? [`This key may not read: ${answer.notRead.join(", ")}.`]
+      ? [
+          `Not read just now, so not counted: ${answer.notRead.join(", ")}. This key may not read them, or the read failed.`,
+        ]
       : []),
     answer.publicly,
     answer.change,
@@ -221,9 +233,9 @@ export function registerAccountTool(server: McpServer): void {
     {
       title: "What Buffalo Projects holds about your person",
       description:
-        "Call this when your person asks what Buffalo Projects knows about them, who can see it, or how to remove it. `you`: their name, handle, one line and page here (null when not set up or this key reaches some projects only). `holds`: each kind of thing kept for them, counted, with the tool that reads it in full and the page where they see and change it. `wants`: what they said they want from Buffalo Projects. `agents`: every agent connected to their account, what each may do and when it was last used (you: true is you). `notRead`: parts this key may not read. `publicly` says what is public (nothing about a person) and `change` where only they remove an agent, a project or their whole account. Reads only; you never delete for them.",
+        "What Buffalo Projects knows about your person, who can see it and how to remove it. `you`: their name, handle, line and page. `holds`: each kind of thing kept for them, counted, with the tool that reads it and the page where they change it. `wants`: what they said they want. `agents`: every agent connected to their account, what each may do and when it was last used (you: true is you). `notRead`: parts not read this time; never say those are empty. `publicly` says what is public and `change` where only they remove an agent, a project or their account. Reads only; you never delete for them.",
       inputSchema: {},
-      annotations: { readOnlyHint: true },
+      annotations: READS,
     },
     async () => {
       const read = (path: string, action: string) =>

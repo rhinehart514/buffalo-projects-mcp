@@ -1,6 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 
+import { READS } from "./annotations.js";
 import { content } from "./format.js";
 import { call, projectIdInputSchema } from "./hosted.js";
 
@@ -23,12 +24,12 @@ export function registerFundingTools(server: McpServer): void {
     {
       title: "Funding for a project, from its record",
       description:
-        "Without programId: every program open on /funding for this project, open to it first by its confirmed company facts, which ones someone on the project already applied to, and the questions still unanswered, asked once across all of them. With programId: that program's packet: each stated requirement quoted from the organizer's page and answered by a confirmed company fact (who confirmed it, when) or marked missing; what the page says; what the project's record shows, each line with its source and when it was checked; and any earlier submission. Draft from the packet only and never invent an answer. Ask a person the missing answers once; they add each as a company fact on the project. A person reviews the draft and sends it to the program themselves; you never submit. After they do, record it with buffalo.record kind submission, data { programId, receiptUrl }, so teammates' agents see it.",
+        "Funding for one project, from its record. Without programId: every open program, ones its confirmed company facts fit first, which ones someone already applied to, and the questions still unanswered, asked once. With programId: that program's packet: each requirement quoted from the organizer's page and answered by a confirmed fact or marked missing, what the record shows with its sources, and any earlier submission. Draft from the packet only and never invent an answer; ask a person the missing ones once. A person sends the application; you never submit. After they do, record it with buffalo.record kind submission, data { programId, receiptUrl }. For programs in general, use search_funding.",
       inputSchema: {
         projectId: projectIdInputSchema,
         programId: programIdSchema.optional(),
       },
-      annotations: { readOnlyHint: true },
+      annotations: READS,
     },
     async ({ projectId, programId }) => {
       const path = `/api/projects/${encodeURIComponent(projectId)}/funding${
