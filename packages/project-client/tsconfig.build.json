@@ -1,9 +1,8 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": {
-    "baseUrl": "../..",
     "paths": {
-      "@buffalo/schema": ["packages/schema/dist/index.d.ts"]
+      "@buffalo/schema": ["../schema/dist/index.d.ts"]
     },
     "declaration": true,
     "declarationMap": true,

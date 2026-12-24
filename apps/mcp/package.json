@@ -11,7 +11,7 @@
     "directory": "apps/mcp"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit -p tsconfig.json"
+    "typecheck": "node ../../node_modules/typescript-7/bin/tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
     "@modelcontextprotocol/ext-apps": "^1.7.4",

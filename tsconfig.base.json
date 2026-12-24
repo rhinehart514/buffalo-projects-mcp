@@ -26,19 +26,18 @@
     "types": [
       "node"
     ],
-    "baseUrl": ".",
     "paths": {
       "@buffalo/project-client": [
-        "packages/project-client/src/index.ts"
+        "./packages/project-client/src/index.ts"
       ],
       "@buffalo/schema": [
-        "packages/schema/src/index.ts"
+        "./packages/schema/src/index.ts"
       ],
       "@buffalo/schema/*": [
-        "packages/schema/src/*"
+        "./packages/schema/src/*"
       ],
       "buffalo-projects-mcp/servers": [
-        "apps/mcp/src/servers.ts"
+        "./apps/mcp/src/servers.ts"
       ]
     }
   }

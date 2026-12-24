@@ -31,7 +31,7 @@
   "scripts": {
     "build": "tsup",
     "prepublishOnly": "tsup",
-    "typecheck": "tsc --noEmit -p tsconfig.json"
+    "typecheck": "node ../../node_modules/typescript-7/bin/tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
     "@clack/prompts": "1.4.0"

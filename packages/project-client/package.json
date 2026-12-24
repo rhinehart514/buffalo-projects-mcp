@@ -13,7 +13,7 @@
   },
   "scripts": {
     "build": "node ../../scripts/clean-package-dist.mjs dist && tsc -p tsconfig.build.json",
-    "typecheck": "tsc --noEmit -p tsconfig.json"
+    "typecheck": "node ../../node_modules/typescript-7/bin/tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
     "@buffalo/schema": "workspace:*"
