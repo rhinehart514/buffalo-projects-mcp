@@ -4,11 +4,11 @@ The agent tools for [Buffalo Projects](https://buffaloprojects.com), the live, s
 
 ## Connect
 
-One remote MCP server: `https://buffaloprojects.com/mcp` (Streamable HTTP). Every call needs a free Buffalo Projects account; your client opens sign-in the first time. Setup for every client: [buffaloprojects.com/developers](https://buffaloprojects.com/developers).
+One remote MCP server: `https://buffaloprojects.com/mcp` (Streamable HTTP). Jobs, events, organizations and funding need no account; your client opens sign-in when you ask about your own projects. Setup for every client: [buffaloprojects.com/developers](https://buffaloprojects.com/developers).
 
 - Claude Code: `claude plugin marketplace add rhinehart514/buffalo-projects-mcp`, then `claude plugin install buffalo-projects@buffalo-projects`
 - Gemini CLI: `gemini extensions install https://github.com/rhinehart514/buffalo-projects-mcp`
-- Any other client: add `https://buffaloprojects.com/mcp` as a remote server and sign in.
+- Any other client: add `https://buffaloprojects.com/mcp` as a remote server.
 
 The JSON API and open data files need no key: see [the developer docs](https://buffaloprojects.com/developers).
 
