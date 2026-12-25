@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   A2A_TASK_STATE,
   deliveredLineSchema,
+  doneWhenSchema,
   handleKey,
   HANDOFF_STATE_WORDS,
   HANDOFF_TERMINAL,
@@ -12,6 +13,7 @@ import {
   handoffStateSchema,
   handoffUpdateSchema,
   handoffView,
+  routeKindSchema,
 } from "./recordHandoff";
 import { agentEventKindSchema, EVENT_KIND_RULES } from "./projectRecord";
 
@@ -104,6 +106,25 @@ describe("handoffs", () => {
         })),
       }).success,
     ).toBe(false);
+  });
+});
+
+describe("done when an issue closes or a pull request merges", () => {
+  it.each(["issue", "merge"])("%s names one source and one number", (kind) => {
+    const closer = { kind, sourceId: "s1", number: 12 };
+    expect(doneWhenSchema.parse(closer)).toEqual(closer);
+    for (const wrong of [
+      { kind, sourceId: "s1" },
+      { ...closer, number: 0 },
+      { ...closer, number: 1.5 },
+      { ...closer, number: "12" },
+      { ...closer, title: "Fix it" },
+    ]) {
+      expect(doneWhenSchema.safeParse(wrong).success).toBe(false);
+    }
+    expect(routeKindSchema.safeParse(kind).success).toBe(true);
+    // Only a source's own reader writes one: an agent's key can't.
+    expect(agentEventKindSchema.safeParse(kind).success).toBe(false);
   });
 });
 

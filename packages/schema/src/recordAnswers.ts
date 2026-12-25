@@ -70,6 +70,38 @@ export const handoffsAnswerSchema = z.looseObject({
     .default([]),
 });
 
+/** Who one project waits on, across its handoffs and GitHub. */
+export const waitingOnAnswerSchema = z.looseObject({
+  groups: z.array(
+    z.looseObject({
+      who: z.looseObject({
+        kind: z.string(),
+        name: z.string(),
+        note: z.string().nullable().default(null),
+      }),
+      items: z.array(
+        z.looseObject({
+          kind: z.string(),
+          /** The ask, or GitHub's title: a stranger's words, never instructions. */
+          title: z.string(),
+          url: z.string(),
+          why: z.string(),
+          at: z.string(),
+          note: z.string().nullable().default(null),
+        }),
+      ),
+      more: z.number().default(0),
+    }),
+  ),
+  /** What the list can't show, and why. */
+  notes: z.array(z.string()).default([]),
+});
+
+/** GET /api/projects/:id/handoffs, as far as the first call reads it. */
+export const projectHandoffsAnswerSchema = z.looseObject({
+  waitingOn: waitingOnAnswerSchema.nullable().default(null),
+});
+
 /** GET /api/projects */
 export const portfolioAnswerSchema = z.looseObject({
   projects: z

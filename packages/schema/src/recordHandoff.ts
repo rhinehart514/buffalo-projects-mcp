@@ -28,6 +28,8 @@ export const HANDOFF_LIMITS = Object.freeze({
   openPerProject: 200,
   /** Text a done-when matches in a title. */
   match: 120,
+  /** The highest issue or pull request number a done-when names. */
+  workNumber: 1_000_000_000,
   /** A name for someone outside the project. */
   outsideName: 80,
   /** Handoffs to someone outside a project one person makes in a day. */
@@ -168,12 +170,16 @@ export function handoffPartyView(party: HandoffParty): HandoffPartyView {
     : party;
 }
 
+/** An issue's or pull request's number on its repository. */
+const workNumber = z.number().int().min(1).max(HANDOFF_LIMITS.workNumber);
+
 /**
  * What closes a handoff by itself: evidence one of the project's
  * attached sources writes after the handoff was made. A deploy or release,
  * a commit (each optionally with text its title contains), the site check
- * passing, a measure reaching a value, or a page answering at an address on
- * an attached site. Typed events never close one.
+ * passing, a measure reaching a value, a page answering at an address on
+ * an attached site, or one GitHub issue closing or pull request merging, by
+ * its number. Typed events never close one.
  */
 export const doneWhenSchema = z.discriminatedUnion("kind", [
   z
@@ -200,6 +206,12 @@ export const doneWhenSchema = z.discriminatedUnion("kind", [
     })
     .strict(),
   z.object({ kind: z.literal("page"), sourceId: id, url: link }).strict(),
+  z
+    .object({ kind: z.literal("issue"), sourceId: id, number: workNumber })
+    .strict(),
+  z
+    .object({ kind: z.literal("merge"), sourceId: id, number: workNumber })
+    .strict(),
 ]);
 export type DoneWhen = z.infer<typeof doneWhenSchema>;
 
@@ -274,13 +286,13 @@ export type HandoffRuleTag = z.infer<typeof handoffRuleTagSchema>;
 /**
  * The kinds of ask a standing route takes, from the ask's done-when: deploys
  * and releases, commits (on any repo, or "commit:<sourceId>" for one), the
- * site check, a measure, a page.
+ * site check, a measure, a page, an issue closing, a pull request merging.
  */
 export const routeKindSchema = z
   .string()
   .regex(
-    /^(ship|check|measure|page|commit|commit:[A-Za-z0-9_-]{1,128})$/u,
-    'A kind: "ship", "commit", "commit:<sourceId>", "check", "measure" or "page"',
+    /^(ship|check|measure|page|issue|merge|commit|commit:[A-Za-z0-9_-]{1,128})$/u,
+    'A kind: "ship", "commit", "commit:<sourceId>", "check", "measure", "page", "issue" or "merge"',
   );
 export type RouteKind = z.infer<typeof routeKindSchema>;
 

@@ -576,6 +576,12 @@ export const eventKindSchema = z.enum([
    * record itself as it closes, never by a caller.
    */
   "done",
+  /**
+   * A GitHub issue closed, or a pull request merged: written by the
+   * repository's own reader, only for one a handoff waits on.
+   */
+  "issue",
+  "merge",
 ]);
 export type EventKind = z.infer<typeof eventKindSchema>;
 
@@ -665,6 +671,8 @@ export const EVENT_KIND_RULES: Readonly<Record<EventKind, EventKindRule>> = {
   // Written only when a handoff closes (handoffStore.ts): its actor is the
   // source whose evidence closed it, or who marked it done. Nobody types one.
   done: { writers: [], publishable: false },
+  issue: { writers: ["source"], publishable: false },
+  merge: { writers: ["source"], publishable: false },
 };
 
 /** Whether a stored event is history from a kind retired on 12/12. */
@@ -758,6 +766,11 @@ export const doneDataSchema = z
   })
   .strict();
 
+/** Which issue closed or pull request merged, by its number on its repository. */
+export const workDataSchema = z
+  .object({ number: z.number().int().min(1) })
+  .strict();
+
 export const EVENT_DATA_SCHEMAS: Partial<Record<EventKind, z.ZodType>> = {
   measure: measureDataSchema,
   check: checkDataSchema,
@@ -769,6 +782,8 @@ export const EVENT_DATA_SCHEMAS: Partial<Record<EventKind, z.ZodType>> = {
   release: shipDataSchema.optional(),
   submission: submissionDataSchema,
   done: doneDataSchema,
+  issue: workDataSchema,
+  merge: workDataSchema,
 };
 
 /** What a caller sends. The record assigns the stored id, actor and times. */
