@@ -73,7 +73,8 @@ export const recordRoutes = {
   agents: () => "/api/agents",
   person: () => "/api/agents/person",
   roles: () => "/api/agents/roles",
-  week: () => "/api/week",
+  week: (query: { cursor?: string | undefined } = {}) =>
+    withQuery("/api/week", query),
   queue: () => "/api/queue",
 
   /** Trades the code a terminal sign-in ends with for its key. */

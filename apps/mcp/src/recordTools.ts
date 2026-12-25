@@ -155,6 +155,8 @@ export interface RecordToolOptions {
    * while N is above zero: the agent is woken in-band, nothing is sent.
    */
   readonly waitingCount?: () => Promise<number>;
+  /** buffalo.week also takes a cursor and answers what is new since it. */
+  readonly weekCursor?: boolean;
 }
 
 export function registerRecordTools(
@@ -414,7 +416,7 @@ Etsy, Eventbrite and Indiegogo don't allow readers and are refused, as is a sour
   registerHandoffTools(server, options.projectsAppUri);
   registerTeamTools(server, options.projectsAppUri);
   registerRoleTools(server);
-  registerWeekTools(server);
+  registerWeekTools(server, { cursor: options.weekCursor });
   registerNowTool(server);
   registerAccountTool(server);
 }

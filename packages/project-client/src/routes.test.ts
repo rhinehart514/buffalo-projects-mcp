@@ -47,6 +47,7 @@ describe("record routes", () => {
       recordRoutes.person(),
       recordRoutes.roles(),
       recordRoutes.week(),
+      recordRoutes.week({ cursor: "c1" }),
       recordRoutes.queue(),
       recordRoutes.cliKeyExchange(),
     ];
@@ -74,6 +75,7 @@ describe("record routes", () => {
       "/api/agents/person",
       "/api/agents/roles",
       "/api/week",
+      "/api/week?cursor=c1",
       "/api/queue",
       "/api/builder/api-key/exchange",
     ]);
