@@ -16,6 +16,9 @@ export const ANSWER_BUDGET = 24_000;
 /** How many of a project's newest events a read carries. */
 export const RECENT_LIMIT = 20;
 
+/** How many of a project's newest photos a read carries. */
+export const PHOTOS_LIMIT = 20;
+
 /** A series longer than twelve weekly points is a daily chart, not a fact. */
 const LONGEST_KEPT_SERIES = 12;
 
@@ -103,6 +106,14 @@ function leanField(
       ["recentOlder", Math.max(0, recent.length - RECENT_LIMIT)],
     ];
   }
+  const photos =
+    key === "photos" && !detail ? listSchema.safeParse(value).data : undefined;
+  if (photos) {
+    return [
+      ["photos", photos.slice(0, PHOTOS_LIMIT)],
+      ["photosOlder", Math.max(0, photos.length - PHOTOS_LIMIT)],
+    ];
+  }
   if (key === "measures") {
     const measures = withoutHealth(value);
     return [
@@ -121,8 +132,9 @@ function leanField(
 
 /**
  * One project's record for an agent: its newest events (`recentOlder` counts
- * the ones left out) and its measures as facts, never the health score. With
- * `detail`, the daily series and evidence windows come too.
+ * the ones left out), its newest photos (`photosOlder`, the same) and its
+ * measures as facts, never the health score. With `detail`, every photo, the
+ * daily series and evidence windows come too.
  */
 export function leanRecord(record: Json, detail: boolean): Json {
   const fields = fieldsSchema.safeParse(record);

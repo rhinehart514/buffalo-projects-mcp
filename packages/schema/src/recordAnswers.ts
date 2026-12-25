@@ -129,6 +129,17 @@ export const addedAnswerSchema = z.looseObject({
   state: z.string().default("open"),
 });
 
+/** A dated photo one of a project's people added, in their words. */
+export const photoAnswerSchema = z.looseObject({
+  id: z.string(),
+  /** YYYY-MM-DD, the day they gave it. */
+  day: z.string(),
+  words: z.string().nullable().default(null),
+  /** An account id, named in `people`. */
+  addedBy: z.string().default(""),
+  addedAt: z.string().default(""),
+});
+
 /** GET /api/projects/:id */
 export const projectAnswerSchema = z.looseObject({
   project: z
@@ -209,6 +220,8 @@ export const projectAnswerSchema = z.looseObject({
     .default(null),
   /** Each an `addedAnswerSchema`, read one at a time so a new kind drops alone. */
   added: z.array(z.unknown()).default([]),
+  /** Dated photos its people added, newest day first: what they say, never evidence. */
+  photos: z.array(photoAnswerSchema).default([]),
 });
 
 /** GET /api/projects/:id/funding, without a program */

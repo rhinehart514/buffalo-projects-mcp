@@ -21,6 +21,8 @@ export const accountKeptSchema = z.object({
   agentCalls: count,
   /** Handoffs they or their agents finished. */
   finishedHandoffs: count,
+  /** Dated photos they added to projects. */
+  photos: count,
   savedItems: count,
   savedSearches: count,
   /** Jobs whose apply link they opened. */

@@ -76,6 +76,11 @@ const LINES = {
     read: "buffalo.handoffs",
     page: "/projects",
   },
+  photos: {
+    what: "Dated photos they added to projects, seen by each project's own people",
+    read: "buffalo.project",
+    page: "/projects",
+  },
   saved: {
     what: "Jobs, events and funding programs they saved",
     read: null,
@@ -133,6 +138,7 @@ const LINE_OF: Readonly<Record<keyof AccountKept, Line | null>> = {
   agentKeys: null,
   agentCalls: "calls",
   finishedHandoffs: "finished",
+  photos: "photos",
   savedItems: "saved",
   savedSearches: "searches",
   applications: "applications",

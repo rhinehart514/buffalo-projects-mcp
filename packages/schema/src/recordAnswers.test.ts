@@ -23,6 +23,7 @@ describe("the record's answers", () => {
       recent: [],
       measures: null,
       added: [],
+      photos: [],
     });
   });
 

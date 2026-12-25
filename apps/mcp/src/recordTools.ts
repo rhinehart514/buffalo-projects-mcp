@@ -177,7 +177,7 @@ export function registerRecordTools(
     },
     description: `Your projects, or one project's record (call buffalo.now first in a session).
 - No projectId: every project you can reach with its Stage, failing checks and team; projects[].project.id is the projectId every other tool takes, and next names the one that moved most. agents lists your person's agents here; agents: true adds agents.recent and agents.calls, the log of what they called.
-- projectId: now (what is your move with the exact call, what waits on your person with its link, what holds it back), brief (the owners' notes), record (state, sources, people, its 20 newest events, lineage, and added: jobs, events and funding its people kept), agentHelp (the share of commits an AI co-wrote) and changesCursor. Pass that back as since for everything recorded after it.
+- projectId: now (what is your move with the exact call, what waits on your person with its link, what holds it back), brief (the owners' notes), record (state, sources, people, its 20 newest events, lineage, and added: jobs, events and funding its people kept, and photos: the days and words of the pictures its people added themselves, which are what they say and never evidence), agentHelp (the share of commits an AI co-wrote) and changesCursor. Pass that back as since for everything recorded after it.
 record.measures is twelve weeks as facts, read from its connected sources: record.measures.reported counts what you reported on a source we can't read, record.measures.skeleton lists the slots a project fills and the kinds of source that fill each, and backBurner is true when a person moved it to the back burner. Only what a source read moves its Stage: do the work, or connect a source. ${RECORD_RULE}`,
     schema: z
       .object({
@@ -195,7 +195,7 @@ record.measures is twelve weeks as facts, read from its connected sources: recor
         detail: z
           .boolean()
           .describe(
-            "With projectId: also the daily series behind the measures and the evidence windows. Leave it out unless you are charting.",
+            "With projectId: also the daily series behind the measures, the evidence windows and every photo. Leave it out unless you are charting.",
           )
           .optional(),
         agents: z

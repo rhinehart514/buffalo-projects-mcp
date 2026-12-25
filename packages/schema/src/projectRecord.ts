@@ -497,6 +497,30 @@ export const KEY_CONNECTORS: Readonly<
   plausible: { name: "Plausible", kind: "analytics" },
 };
 
+/**
+ * Sources a person connects by signing in at the service itself, so there is
+ * no key to paste and no agent can connect one: a person has to say yes there.
+ */
+export const signInConnectorSchema = z.enum(["square"]);
+export type SignInConnector = z.infer<typeof signInConnectorSchema>;
+
+/** Every source Buffalo Projects reads with something its owner gave it. */
+export const sourceConnectorSchema = z.enum([
+  ...keyConnectorSchema.options,
+  ...signInConnectorSchema.options,
+]);
+export type SourceConnector = z.infer<typeof sourceConnectorSchema>;
+
+export const SOURCE_CONNECTORS: Readonly<
+  Record<
+    SourceConnector,
+    { readonly name: string; readonly kind: SourceKindWith<"readBy", "key"> }
+  >
+> = {
+  ...KEY_CONNECTORS,
+  square: { name: "Square", kind: "payments" },
+};
+
 /** The connector that reads this kind of source, or null when no key does. */
 export function connectorForKind(kind: string): KeyConnector | null {
   return (
@@ -711,6 +735,11 @@ export const orderDataSchema = z
     amount: z.number().finite().nonnegative(),
     currency: z.string().length(3),
     live: z.boolean(),
+    /**
+     * On a source that gives one total a day (Square): how many orders the
+     * amount covers. A single sale has none.
+     */
+    orders: z.number().int().nonnegative().optional(),
   })
   .strict();
 
