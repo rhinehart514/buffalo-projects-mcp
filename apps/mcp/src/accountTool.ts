@@ -121,6 +121,11 @@ const LINES = {
     read: "buffalo.share",
     page: "/projects",
   },
+  scoutAnswers: {
+    what: "Notes of who they asked for money, a stall or work, and what came back",
+    read: "buffalo.scout",
+    page: "/projects",
+  },
   requests: {
     what: "Requests to keep an Organization's page",
     read: null,
@@ -152,6 +157,7 @@ const LINE_OF: Readonly<Record<keyof AccountKept, Line | null>> = {
   organizationRequests: "requests",
   shareLinks: "shareLinks",
   orders: "orders",
+  scoutAnswers: "scoutAnswers",
   emailSignups: "emails",
   signInLinks: "emails",
 };
@@ -233,8 +239,9 @@ export function accountAnswer(input: {
   const holds = (Object.keys(LINES) as Line[]).flatMap((line): Held[] => {
     const count = counts[line] ?? rows[line]?.length;
     const { what, read, page } = LINES[line];
-    // Order pages may not be open: with none kept, nothing names them.
-    return count === undefined || (line === "orders" && count === 0)
+    // These may not be open: with none kept, nothing names them.
+    return count === undefined ||
+      ((line === "orders" || line === "scoutAnswers") && count === 0)
       ? []
       : [{ what, count, read, page: `${site}${page}` }];
   });

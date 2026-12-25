@@ -33,6 +33,7 @@ import { withPreview } from "./preview.js";
 import { registerNowTool } from "./nowTool.js";
 import { registerOnboardTool } from "./onboardTool.js";
 import { registerStartTool } from "./startTool.js";
+import { registerScoutTool } from "./scoutTool.js";
 import { registerTeamTools } from "./teamTools.js";
 import { registerRoleTools } from "./roleTools.js";
 import { registerWeekTools } from "./weekTools.js";
@@ -238,6 +239,8 @@ export interface RecordToolOptions {
   readonly projectsAppUri?: string;
   /** Order pages are open (ORDER_PAGES_OPEN): buffalo.share reads and drafts them. */
   readonly orderPages?: boolean;
+  /** The scout is open to this caller (PROJECT_SCOUT_OPEN): buffalo.scout is listed. */
+  readonly scout?: boolean;
   /**
    * How many handoffs wait on this key or its person. When given, every
    * buffalo.* answer starts with "Waiting on you or your person: N handoffs (buffalo.handoffs)"
@@ -446,6 +449,9 @@ Etsy, Eventbrite and Indiegogo don't allow readers and are refused, as is a sour
   registerOnboardTool(server, options.projectsAppUri);
   registerStartTool(server);
   registerFundingTools(server);
+  if (options.scout) {
+    registerScoutTool(server);
+  }
   registerHandoffTools(server, options.projectsAppUri);
   registerTeamTools(server, options.projectsAppUri);
   registerRoleTools(server);

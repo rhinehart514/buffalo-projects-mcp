@@ -5,6 +5,7 @@ export {
 export { RECORD_TOOL_NAMES, registerRecordTools } from "./recordTools.js";
 export { TEAM_TOOL_NAMES } from "./teamTools.js";
 export { FUNDING_TOOL_NAMES } from "./fundingTools.js";
+export { SCOUT_TOOL_NAMES } from "./scoutTool.js";
 export {
   compactHandoffList,
   HANDOFF_PROMPT_NAME,

@@ -35,6 +35,8 @@ export const accountKeptSchema = z.object({
   shareLinks: count,
   /** Orders sent to an order page they opened, with who sent them. */
   orders: count,
+  /** What came back from someone they asked, noted on a project. */
+  scoutAnswers: count,
   /** Tuesday night updates and old email alerts, kept by address. */
   emailSignups: count,
   /** Sign-in links sent to the address and not yet used. */
