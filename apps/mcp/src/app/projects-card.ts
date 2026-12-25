@@ -14,6 +14,8 @@ import {
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 
+import { recordStageSchema } from "@buffalo/schema";
+
 import {
   JsonText,
   SITE,
@@ -35,7 +37,8 @@ import {
   type Onboard,
   type OnboardArgs,
 } from "./onboard-view.js";
-const STAGES = ["idea", "building", "live", "used"] as const;
+
+const STAGES = recordStageSchema.options;
 
 const text = z.string().nullish();
 const SourceSchema = z.looseObject({ kind: z.string(), label: text });
@@ -419,7 +422,7 @@ export function startProjectsApp(): App {
       (row) => !isQuiet(row.state) && daysMoved(row.state?.activity) > 0,
     ).length;
     const live = rows.filter((row) =>
-      ["live", "used"].includes(row.state?.stage ?? ""),
+      ["live", "used", "paid"].includes(row.state?.stage ?? ""),
     ).length;
     const here = { label: "All projects", draw: () => renderList(data) };
     show(

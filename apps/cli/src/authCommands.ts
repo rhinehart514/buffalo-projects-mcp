@@ -1,4 +1,8 @@
-import { boundedFetch } from "@buffalo/project-client";
+import {
+  boundedFetch,
+  listProjects,
+  recordRoutes,
+} from "@buffalo/project-client";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
 import { createServer } from "node:http";
@@ -6,7 +10,6 @@ import type { AddressInfo } from "node:net";
 import { promisify } from "node:util";
 import type { BuffaloConfig, CliOptions } from "./cliOptions.js";
 import { serializeConfigToml } from "./cliOptions.js";
-import { createHttpProjectReadRepository } from "@buffalo/project-client";
 import {
   CliActionError,
   displayUrl,
@@ -214,7 +217,7 @@ async function exchangeBrowserLogin(options: {
 
   try {
     const response = await boundedFetch(
-      new URL("/api/builder/api-key/exchange", options.baseUrl),
+      new URL(recordRoutes.cliKeyExchange(), options.baseUrl),
       {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -467,10 +470,7 @@ export async function authCommand(options: CliOptions): Promise<number> {
   }
 
   try {
-    const projects = await createHttpProjectReadRepository({
-      baseUrl,
-      token: auth.token,
-    }).list();
+    const projects = await listProjects({ baseUrl, token: auth.token });
     const result = {
       ok: true,
       authenticated: true,

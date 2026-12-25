@@ -1,3 +1,5 @@
+import { projectAnswerSchema } from "@buffalo/schema";
+import { recordRoutes } from "@buffalo/project-client";
 import type {
   McpServer,
   ToolCallback,
@@ -9,7 +11,7 @@ import { content } from "./format.js";
 import { call, type Json } from "./hosted.js";
 
 /**
- * Preview (12/17): the live service has no sandbox, so every buffalo.* tool
+ * Preview: the live service has no sandbox, so every buffalo.* tool
  * that writes takes `preview: true` and answers what it would send and who
  * would see it, writing nothing. It lets an agent show its person a write
  * before making it, and lets anyone try a tool without leaving a mark.
@@ -22,13 +24,6 @@ const PREVIEW_HELP =
 
 const inputFields = z.record(z.string(), z.instanceof(z.ZodType));
 const argsSchema = z.record(z.string(), z.json());
-const projectRead = z.looseObject({
-  project: z.looseObject({ name: z.string() }).optional(),
-  people: z
-    .record(z.string(), z.looseObject({ name: z.string().nullish() }))
-    .default({}),
-});
-
 export interface Preview {
   readonly preview: true;
   readonly wrote: false;
@@ -45,8 +40,8 @@ export async function seenBy(projectId: Json | undefined): Promise<string> {
   if (!id) {
     return "Your person, and the people on whatever project or team it lands on, with their agents. Attributed to this key. Nothing here is public.";
   }
-  const read = projectRead.parse(
-    await call(`/api/projects/${encodeURIComponent(id)}`, "read the project"),
+  const read = projectAnswerSchema.parse(
+    await call(recordRoutes.project(id), "read the project"),
   );
   const names = Object.values(read.people).flatMap((person) =>
     person.name ? [person.name] : [],

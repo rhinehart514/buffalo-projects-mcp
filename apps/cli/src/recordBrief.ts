@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 
-import { createAuthenticatedFetch } from "@buffalo/project-client";
+import { createAuthenticatedFetch, recordRoutes } from "@buffalo/project-client";
 
 import type { CliOptions } from "./cliOptions.js";
 import { optionValue } from "./cliOptions.js";
@@ -66,7 +66,7 @@ export async function recordBriefCommand(
     });
   }
   const response = await createAuthenticatedFetch(session)(
-    `/api/projects/${encodeURIComponent(projectId)}/brief?format=md`,
+    recordRoutes.brief(projectId, { format: "md" }),
     { method: "GET", headers: { authorization: `Bearer ${session.token}` } },
   );
   if (!response.ok) {

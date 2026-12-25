@@ -11,16 +11,26 @@ import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join, basename } from "node:path";
 import { connect } from "node:tls";
-import { recordStageSchema, STAGE_WORD, type RecordStage } from "@buffalo/schema";
+import {
+  CERTIFICATE_WARN_DAYS,
+  highestStage,
+  onPlatform,
+  pageAnswer,
+  pageSignals,
+  recordStageSchema,
+  SLOW_ANSWER_MS,
+  STAGE_WORD,
+  type RecordStage,
+} from "@buffalo/schema";
 import { discoverProjectRoots, readGit, recencyFor, recentWorkFor } from "./localGit.js";
 import type { CliOptions } from "./cliOptions.js";
 import { printJson } from "./cliOutput.js";
 
-// The one Stage scale (packages/schema): Idea, Building, Live, Used, Paid.
-// Like the site's address check, a local check reaches Live at most: Used and
-// Paid need the owner's record (opens, visitors, revenue from a connection).
-// Quiet is not a stage: it marks a check that saw no recent movement.
-export type CheckStage = RecordStage;
+// What a page shows and which stage that proves are the site's own rules
+// (packages/schema, pageCheck.ts). Like the site's address check, a local
+// check reaches Live at most: Used and Paid need the owner's record (opens,
+// visitors, revenue from a connection). Quiet is not a stage: it marks a
+// check that saw no recent movement.
 
 export interface PageSignals {
   title: string | null;
@@ -59,7 +69,7 @@ export interface CheckCard {
     shipped: string[];
   };
   site: SiteProbe | null;
-  stage: CheckStage;
+  stage: RecordStage;
   stageEvidence: string;
   /** No commits in the window and no answering page: nothing moved. */
   quiet: boolean;
@@ -69,44 +79,17 @@ export interface CheckCard {
 
 const STAGES = recordStageSchema.options;
 
-// Payment hosts that mean "a stranger can pay here". Matching runs on the raw
-// HTML, so script-rendered checkouts can be missed; the card says so.
-const CHECKOUT_RE =
-  /https?:\/\/(?:buy\.stripe\.com|checkout\.stripe\.com|[a-z0-9-]+\.gumroad\.com|gumroad\.com\/l|[a-z0-9-]+\.lemonsqueezy\.com|checkout\.paddle\.com|(?:www\.)?paypal\.com\/(?:cgi-bin|checkoutnow|ncp)|square\.link|checkout\.square\.site|buy\.polar\.sh|polar\.sh\/checkout)[^\s"'<>)]*/gi;
-const PRICE_RE =
-  /\$\s?\d{1,5}(?:\.\d{2})?\s*(?:\/\s?(?:mo|month|yr|year|user|seat)|per\s(?:month|year|user))?/i;
+const LINK_TARGET_RE = /<(?:form|a)\b[^>]*\b(?:action|href)=["']([^"'#]+)["']/gi;
+const OWN_CHECKOUT_PATH_RE = /\/(?:api\/)?(?:checkout|subscribe|cart|buy|order)/i;
 
-function metaContent(html: string, key: string): string | null {
-  const patterns = [
-    new RegExp(`<meta[^>]+(?:name|property)=["']${key}["'][^>]*content=["']([^"']*)["']`, "i"),
-    new RegExp(`<meta[^>]+content=["']([^"']*)["'][^>]*(?:name|property)=["']${key}["']`, "i"),
-  ];
-  for (const pattern of patterns) {
-    const match = html.match(pattern);
-    if (match?.[1]?.trim()) return match[1].trim();
-  }
-  return null;
-}
-
-function visibleText(html: string): string {
-  return html
-    .replace(/<(script|style|noscript)[\s\S]*?<\/\1>/gi, " ")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&nbsp;/g, " ")
-    .replace(/\s+/g, " ");
-}
-
-// Checkouts that run through the site's own server: a form or link whose
-// target is a checkout/subscribe/cart path ("/checkout.php", "/api/checkout").
-const CHECKOUT_ACTION_RE =
-  /<(?:form|a)\b[^>]*\b(?:action|href)=["']([^"'#]*\/(?:api\/)?(?:checkout|subscribe|cart|buy|order)[^"'#]*)["']/gi;
-
-function firstPaidPrice(text: string): string | null {
-  for (const match of text.matchAll(new RegExp(PRICE_RE.source, "gi"))) {
-    const amount = Number(match[0].replace(/[^\d.]/g, "").replace(/\.$/, ""));
-    if (amount > 0) return match[0].trim();
-  }
-  return null;
+/** Checkouts on the site's own server: "/checkout.php", "/api/checkout". */
+function ownCheckouts(html: string, base: string): string[] {
+  return [...html.matchAll(LINK_TARGET_RE)]
+    .map((match) => match[1]!)
+    .filter((target) => {
+      const url = URL.canParse(target, base) ? new URL(target, base) : null;
+      return url?.host === new URL(base).host && OWN_CHECKOUT_PATH_RE.test(url.pathname);
+    });
 }
 
 // schema.org Offer prices in JSON-LD, e.g. `"price":"9","priceCurrency":"USD"`.
@@ -117,16 +100,15 @@ function structuredPrice(html: string): string | null {
   return null;
 }
 
-export function analyzeHtml(html: string): PageSignals {
-  const title = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]?.trim() || null;
-  const actions = [...html.matchAll(CHECKOUT_ACTION_RE)].map((match) => match[1]!);
-  const checkoutLinks = [...new Set([...(html.match(CHECKOUT_RE) ?? []), ...actions])].slice(0, 5);
+/** The shared page rules, plus a checkout on the site's own server and a price in its structured data. */
+export function analyzeHtml(html: string, base: string): PageSignals {
+  const page = pageSignals(html);
   return {
-    title,
-    description: metaContent(html, "description") ?? metaContent(html, "og:description"),
-    ogImage: metaContent(html, "og:image") !== null,
-    checkoutLinks,
-    priceText: firstPaidPrice(visibleText(html)) ?? structuredPrice(html),
+    title: page.title,
+    description: page.description,
+    ogImage: page.picture,
+    checkoutLinks: [...new Set([...page.checkoutLinks, ...ownCheckouts(html, base)])].slice(0, 5),
+    priceText: page.price ?? structuredPrice(html),
   };
 }
 
@@ -159,24 +141,36 @@ export function decideStage(input: {
   commits: number;
   site: SiteProbe | null;
   isRepo?: boolean;
-}): { stage: CheckStage; evidence: string; quiet: boolean } {
-  const { site } = input;
-  const up = site !== null && site.status !== null && site.status < 400;
-  const quiet = !up && input.commits === 0;
-  if (up) {
-    const checkout = site.page && site.page.checkoutLinks.length > 0 ? ", checkout link on the page" : "";
-    return { stage: "live", evidence: `${displayHost(site)} answers ${site.status}${checkout}`, quiet };
-  }
-  if (input.commits > 0) {
-    return { stage: "building", evidence: `${input.commits} commits, no live page yet`, quiet };
-  }
-  if (input.isRepo) {
-    return { stage: "building", evidence: "a repo, no recent commits and no live page found", quiet };
-  }
-  return { stage: "idea", evidence: "no repo and no live page found", quiet };
+}): { stage: RecordStage; evidence: string; quiet: boolean } {
+  const { site, commits } = input;
+  const page = pageAnswer(site?.status ?? null);
+  const quiet = page !== "answers" && page !== "wall" && commits === 0;
+  const checkout = site?.page?.checkoutLinks.length ? ", checkout link on the page" : "";
+  const { stage, proof } = highestStage(
+    {
+      live:
+        site === null
+          ? null
+          : page === "answers"
+            ? `${displayHost(site)} answers ${site.status}${checkout}`
+            : page === "wall"
+              ? `${displayHost(site)} answers ${site.status}, behind a sign-in or bot wall`
+              : null,
+      building:
+        commits > 0
+          ? `${commits} commits, no live page yet`
+          : input.isRepo
+            ? "a repo, no recent commits and no live page found"
+            : site
+              ? "an address that isn't answering"
+              : null,
+    },
+    "no repo and no live page found",
+  );
+  return { stage, evidence: proof, quiet };
 }
 
-function displayHost(site: SiteProbe): string {
+function displayHost(site: Pick<SiteProbe, "url" | "finalUrl">): string {
   try {
     return new URL(site.finalUrl ?? site.url).host;
   } catch {
@@ -184,43 +178,64 @@ function displayHost(site: SiteProbe): string {
   }
 }
 
+/** A page on YouTube, Etsy, Substack: its certificate, sitemap and tags are the platform's. */
+function isPlatformPage(site: Pick<SiteProbe, "url" | "finalUrl">): boolean {
+  return onPlatform({ hostname: displayHost(site) });
+}
+
+/** What only the site's own owner can change. */
+function ownSiteFindings(site: SiteProbe): CheckFinding[] {
+  const findings: CheckFinding[] = [];
+  if (site.finalUrl?.startsWith("http://")) {
+    findings.push({ level: "warn", text: "served over plain http, so browsers mark it not secure" });
+  } else if (site.httpsRedirect === false) {
+    findings.push({ level: "warn", text: "http:// doesn't redirect to https://" });
+  }
+  if (site.tlsDaysLeft !== null && site.tlsDaysLeft < CERTIFICATE_WARN_DAYS) {
+    findings.push({
+      level: site.tlsDaysLeft < 0 ? "fix" : "warn",
+      text:
+        site.tlsDaysLeft < 0
+          ? "TLS certificate has expired"
+          : `TLS certificate expires in ${site.tlsDaysLeft} days`,
+    });
+  }
+  if (site.page) {
+    if (!site.page.title) findings.push({ level: "warn", text: "page has no <title>" });
+    if (!site.page.description) {
+      findings.push({ level: "warn", text: "no meta description (search and link previews show nothing)" });
+    }
+    if (!site.page.ogImage) findings.push({ level: "info", text: "no og:image, so shared links have no picture" });
+  }
+  if (site.sitemap === false) findings.push({ level: "info", text: "no /sitemap.xml" });
+  return findings;
+}
+
 export function findingsFor(card: Pick<CheckCard, "repo" | "site" | "days">): CheckFinding[] {
   const findings: CheckFinding[] = [];
   const { site, repo } = card;
   if (site) {
-    if (site.error || site.status === null) {
+    const answer = pageAnswer(site.status);
+    if (site.error || answer === "none") {
       findings.push({ level: "fix", text: `${site.url} didn't answer (${site.error ?? "no response"})` });
-    } else if (site.status >= 400) {
+    } else if (answer === "error") {
       findings.push({ level: "fix", text: `${site.url} returns ${site.status}` });
-    }
-    if (site.tlsDaysLeft !== null && site.tlsDaysLeft < 14) {
+    } else if (answer === "wall") {
       findings.push({
-        level: site.tlsDaysLeft < 0 ? "fix" : "warn",
-        text: site.tlsDaysLeft < 0
-          ? "TLS certificate has expired"
-          : `TLS certificate expires in ${site.tlsDaysLeft} days`,
+        level: "info",
+        text: `${site.url} answers ${site.status}: a sign-in or bot wall, so the page is there but couldn't be read`,
       });
     }
-    if (site.httpsRedirect === false) {
-      findings.push({ level: "warn", text: "http:// doesn't redirect to https://" });
-    }
-    if (site.ms !== null && site.ms > 3000) {
+    if (site.ms !== null && site.ms > SLOW_ANSWER_MS) {
       findings.push({ level: "warn", text: `first response took ${(site.ms / 1000).toFixed(1)}s` });
     }
-    if (site.page) {
-      if (!site.page.title) findings.push({ level: "warn", text: "page has no <title>" });
-      if (!site.page.description) {
-        findings.push({ level: "warn", text: "no meta description (search and link previews show nothing)" });
-      }
-      if (!site.page.ogImage) findings.push({ level: "info", text: "no og:image, so shared links have no picture" });
-      if (site.page.priceText && site.page.checkoutLinks.length === 0) {
-        findings.push({
-          level: "info",
-          text: `price shown (${site.page.priceText}) but no checkout link found in the HTML`,
-        });
-      }
+    if (!isPlatformPage(site)) findings.push(...ownSiteFindings(site));
+    if (site.page?.priceText && site.page.checkoutLinks.length === 0) {
+      findings.push({
+        level: "info",
+        text: `price shown (${site.page.priceText}) but no checkout link found in the HTML`,
+      });
     }
-    if (site.sitemap === false) findings.push({ level: "info", text: "no /sitemap.xml" });
   } else {
     findings.push({ level: "info", text: "no public URL found (pass --url, or set homepage in package.json)" });
   }
@@ -305,16 +320,16 @@ export async function probeSite(url: string): Promise<SiteProbe> {
     probe.status = response.status;
     probe.finalUrl = response.url;
     const type = response.headers.get("content-type") ?? "";
-    if (type.includes("html")) {
+    if (type.includes("html") && pageAnswer(response.status) === "answers") {
       const html = (await response.text()).slice(0, 2_000_000);
-      const home = analyzeHtml(html);
+      const home = analyzeHtml(html, response.url);
       const extra =
         home.checkoutLinks.length > 0
           ? []
           : await Promise.all(
               pricingLinks(html, response.url).map((link) =>
                 timedFetch(link)
-                  .then(async (r) => (r.ok ? analyzeHtml((await r.text()).slice(0, 2_000_000)) : null))
+                  .then(async (r) => (r.ok ? analyzeHtml((await r.text()).slice(0, 2_000_000), r.url) : null))
                   .catch(() => null),
               ),
             );
@@ -324,6 +339,7 @@ export async function probeSite(url: string): Promise<SiteProbe> {
     probe.error = error instanceof Error ? (error.cause as Error | undefined)?.message ?? error.message : "fetch failed";
     return probe;
   }
+  if (isPlatformPage(probe)) return probe;
   const finalHost = new URL(probe.finalUrl ?? parsed.href);
   const [tls, http, sitemap] = await Promise.all([
     finalHost.protocol === "https:" ? probeTls(finalHost.hostname) : Promise.resolve(null),

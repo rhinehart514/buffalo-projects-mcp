@@ -1,7 +1,9 @@
+import type { AgentToolName } from "@buffalo/schema";
+import { recordRoutes } from "@buffalo/project-client";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 
-import { READS } from "./annotations.js";
+import { hintsFor } from "./annotations.js";
 import { content } from "./format.js";
 import { call, projectIdInputSchema } from "./hosted.js";
 
@@ -12,7 +14,7 @@ import { call, projectIdInputSchema } from "./hosted.js";
  * with an agent's own key; the public MCP never reads a private record.
  */
 
-export const FUNDING_TOOL_NAMES = ["buffalo.funding"] as const;
+export const FUNDING_TOOL_NAMES = ["buffalo.funding"] as const satisfies readonly AgentToolName[];
 
 const programIdSchema = z
   .string()
@@ -29,13 +31,14 @@ export function registerFundingTools(server: McpServer): void {
         projectId: projectIdInputSchema,
         programId: programIdSchema.optional(),
       },
-      annotations: READS,
+      annotations: hintsFor("buffalo.funding"),
     },
-    async ({ projectId, programId }) => {
-      const path = `/api/projects/${encodeURIComponent(projectId)}/funding${
-        programId ? `?program=${encodeURIComponent(programId)}` : ""
-      }`;
-      return content(await call(path, "read funding"));
-    },
+    async ({ projectId, programId }) =>
+      content(
+        await call(
+          recordRoutes.funding(projectId, { program: programId }),
+          "read funding",
+        ),
+      ),
   );
 }

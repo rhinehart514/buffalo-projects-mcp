@@ -275,11 +275,3 @@ export function discoverProjectRoots(
   visit(start, 0);
   return [...out];
 }
-
-/** "git@github.com:Owner/Repo.git" or "https://github.com/owner/repo" → "owner/repo". */
-export function repoFromRemote(remote: string): string | null {
-  const match = /github\.com[:/]([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?$/i.exec(
-    remote.trim(),
-  );
-  return match ? `${match[1]}/${match[2]}`.toLowerCase() : null;
-}

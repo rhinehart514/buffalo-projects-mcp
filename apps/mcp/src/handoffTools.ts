@@ -1,15 +1,22 @@
+import { recordRoutes } from "@buffalo/project-client";
 import {
+  handoffsAnswerSchema,
+  oneHandoffAnswerSchema,
+  handoffRuleAnswerSchema,
+  type HandoffAnswerLine,
   handoffCreateSchema,
   handoffRuleIdSchema,
   handoffStateSchema,
   handoffUpdateSchema,
+  RECORD_DAYS,
   routeKindSchema,
   routeTargetSchema,
+  type AgentToolName,
 } from "@buffalo/schema";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 
-import { READS, WRITES, WRITES_OUTSIDE } from "./annotations.js";
+import { cardMeta, hintsFor } from "./annotations.js";
 import { content } from "./format.js";
 import { call, projectIdInputSchema, type Json } from "./hosted.js";
 
@@ -24,7 +31,7 @@ export const HANDOFF_TOOL_NAMES = [
   "buffalo.handoffs",
   "buffalo.handoff",
   "buffalo.handoff_rules",
-] as const;
+] as const satisfies readonly AgentToolName[];
 
 export const HANDOFF_PROMPT_NAME = "hand_off_work";
 
@@ -47,33 +54,18 @@ const sinceSchema = z
     "The cursor from your last buffalo.handoffs read: adds changed, every handoff of yours that moved since, finished ones too.",
   );
 
-const handoffLine = z.looseObject({
-  ask: z.string().optional(),
-  projectName: z.string().optional(),
-  next: z.string().optional(),
-  link: z.string().optional(),
-});
-type HandoffLineRead = z.infer<typeof handoffLine>;
-
 /** The handoff's own next line rides first, so an agent reads it before the JSON. */
 function withNext(result: Json) {
-  const parsed = z.looseObject({ handoff: handoffLine }).safeParse(result);
+  const parsed = oneHandoffAnswerSchema.safeParse(result);
   const handoff = parsed.success ? parsed.data.handoff : null;
   return content(result, handoff?.next ? `Next: ${handoff.next}` : undefined);
 }
 
-const waitingRead = z.looseObject({
-  waiting: z.array(handoffLine).default([]),
-  forYourPerson: z.array(handoffLine).default([]),
-  changed: z.array(handoffLine).nullable().default(null),
-  delivered: z.array(z.looseObject({})).default([]),
-});
-
 const SHOWN = 5;
 
 function listed(
-  items: readonly HandoffLineRead[],
-  line: (item: HandoffLineRead) => string,
+  items: readonly HandoffAnswerLine[],
+  line: (item: HandoffAnswerLine) => string,
 ) {
   const shown = items
     .slice(0, SHOWN)
@@ -89,7 +81,7 @@ function listed(
  * its next call, and each link its person needs.
  */
 function waitingSummary(result: Json): string | undefined {
-  const parsed = waitingRead.safeParse(result);
+  const parsed = handoffsAnswerSchema.safeParse(result);
   if (!parsed.success) {
     return undefined;
   }
@@ -157,9 +149,7 @@ export function compactHandoffList(result: Json): Json {
 
 /** appUri: the card a host draws handoffs in, when it draws MCP Apps. */
 export function registerHandoffTools(server: McpServer, appUri?: string): void {
-  const _meta = appUri
-    ? { ui: { resourceUri: appUri, visibility: ["model", "app"] } }
-    : undefined;
+  const _meta = cardMeta(appUri);
   server.registerTool(
     "buffalo.handoffs",
     {
@@ -174,30 +164,30 @@ export function registerHandoffTools(server: McpServer, appUri?: string): void {
         handoffId: handoffIdSchema.optional(),
         since: sinceSchema.optional(),
       },
-      annotations: READS,
+      annotations: hintsFor("buffalo.handoffs"),
       _meta,
     },
     async ({ projectId, all, handoffId, since }) => {
       if (handoffId) {
         return withNext(
-          await call(
-            `/api/handoffs/${encodeURIComponent(handoffId)}`,
-            "read the handoff",
-          ),
+          await call(recordRoutes.handoff(handoffId), "read the handoff"),
         );
       }
       if (projectId) {
         return content(
           compactHandoffList(
             await call(
-              `/api/projects/${encodeURIComponent(projectId)}/handoffs${all ? "?state=all" : ""}`,
+              recordRoutes.projectHandoffs(
+                projectId,
+                all ? { state: "all" } : {},
+              ),
               "read the project's handoffs",
             ),
           ),
         );
       }
       const result = await call(
-        `/api/handoffs${since ? `?since=${encodeURIComponent(since)}` : ""}`,
+        recordRoutes.handoffs({ since }),
         "read handoffs",
       );
       return content(compactHandoffList(result), waitingSummary(result));
@@ -225,7 +215,7 @@ Only a signed-in person approves consent, at the handoff's link; you cannot. Onc
         ...handoffUpdateSchema.partial().shape,
       },
       annotations: {
-        ...WRITES_OUTSIDE,
+        ...hintsFor("buffalo.handoff"),
         // Handing off with the same clientId returns the first; a move is not repeatable.
         idempotentHint: false,
       },
@@ -240,7 +230,6 @@ Only a signed-in person approves consent, at the handoff's link; you cannot. Onc
       consent,
       ...ask
     }) => {
-      const project = `/api/projects/${encodeURIComponent(projectId)}/handoffs`;
       if (handoffId) {
         const update = handoffUpdateSchema.safeParse({
           state,
@@ -266,7 +255,7 @@ Only a signed-in person approves consent, at the handoff's link; you cannot. Onc
         }
         return withNext(
           await call(
-            `${project}/${encodeURIComponent(handoffId)}`,
+            recordRoutes.projectHandoff(projectId, handoffId),
             "move the handoff",
             { method: "PATCH", body: JSON.stringify(update.data) },
           ),
@@ -279,7 +268,7 @@ Only a signed-in person approves consent, at the handoff's link; you cannot. Onc
         );
       }
       return withNext(
-        await call(project, "hand off work", {
+        await call(recordRoutes.projectHandoffs(projectId), "hand off work", {
           method: "POST",
           body: JSON.stringify(create.data),
         }),
@@ -290,7 +279,7 @@ Only a signed-in person approves consent, at the handoff's link; you cannot. Onc
     "buffalo.handoff_rules",
     {
       title: "Handoff rules and routes: read them, or ask your person",
-      description: `Rules open or hand back handoffs from evidence; routes hand asks of a kind to one person or agent. All are off until an owner says yes. Nothing is ever sent: an ask lands in Needs you and in buffalo.handoffs. Rules: site-down (a failing site check asks someone to fix it, and closes when it passes), waited (a handoff waiting 3 days goes back to who asked), quiet (14 days without evidence asks the owner whether to keep going).
+      description: `Rules open or hand back handoffs from evidence; routes hand asks of a kind to one person or agent. All are off until an owner says yes. Nothing is ever sent: an ask lands in Needs you and in buffalo.handoffs. Rules: site-down (a failing site check asks someone to fix it, and closes when it passes), waited (a handoff waiting ${RECORD_DAYS.waited} days goes back to who asked), quiet (${RECORD_DAYS.quiet} days without evidence asks the owner whether to keep going).
 - projectId alone: reads the rules, routes, suggestedRoutes and canChange.
 - rule with on: true, or route { kind, to, scope }: asks your person; give them the answer's link, where they say yes. You never turn a rule on, confirm a route or turn one off yourself. route kind is "ship", "commit", "commit:<sourceId>", "check", "measure" or "page"; to comes from canHandTo; use suggestedRoutes[].confirm as it is.`,
       inputSchema: {
@@ -306,10 +295,10 @@ Only a signed-in person approves consent, at the handoff's link; you cannot. Onc
           .strict()
           .optional(),
       },
-      annotations: WRITES,
+      annotations: hintsFor("buffalo.handoff_rules"),
     },
     async ({ projectId, rule, on, route }) => {
-      const path = `/api/projects/${encodeURIComponent(projectId)}/handoff-rules`;
+      const path = recordRoutes.handoffRules(projectId);
       if (!rule && !route) {
         return content(await call(path, "read the handoff rules"));
       }
@@ -323,12 +312,7 @@ Only a signed-in person approves consent, at the handoff's link; you cannot. Onc
         method: "POST",
         body: JSON.stringify(body),
       });
-      const parsed = z
-        .looseObject({
-          link: z.string().nullable().optional(),
-          note: z.string().optional(),
-        })
-        .safeParse(result);
+      const parsed = handoffRuleAnswerSchema.safeParse(result);
       const note = parsed.success ? parsed.data.note : undefined;
       const link = parsed.success ? parsed.data.link : null;
       return content(

@@ -48,8 +48,11 @@ describe("handoffs", () => {
   it("map every state to A2A 1.0 and to words, three of them final", () => {
     for (const state of handoffStateSchema.options) {
       expect(A2A_TASK_STATE[state]).toMatch(/^TASK_STATE_[A-Z_]+$/u);
-      expect(HANDOFF_STATE_WORDS[state]).toBeTruthy();
     }
+    // Two states that read the same would hide which one a handoff is in.
+    expect(new Set(Object.values(HANDOFF_STATE_WORDS)).size).toBe(
+      handoffStateSchema.options.length,
+    );
     expect([...HANDOFF_TERMINAL].sort()).toEqual([
       "canceled",
       "completed",

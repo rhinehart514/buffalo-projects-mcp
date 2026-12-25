@@ -67,6 +67,9 @@ export const organizationLinkSchema = z
   })
   .strict();
 
+/** The longest description an Organization may write; every read must carry it. */
+export const ORGANIZATION_DESCRIPTION_LIMIT = 4000;
+
 export const organizationRecordSchema = z
   .object({
     schemaVersion: z.literal(ORGANIZATION_SCHEMA_VERSION),
@@ -78,7 +81,11 @@ export const organizationRecordSchema = z
     lifecycle: organizationLifecycleSchema,
     stewardship: organizationStewardshipSchema,
     canonicalWebsite: httpUrlSchema.nullable(),
-    authoredDescription: z.string().trim().max(4000).nullable(),
+    authoredDescription: z
+      .string()
+      .trim()
+      .max(ORGANIZATION_DESCRIPTION_LIMIT)
+      .nullable(),
     authoredLinks: z.array(organizationLinkSchema).max(50),
     createdAt: isoTimestampSchema,
     updatedAt: isoTimestampSchema,
@@ -92,7 +99,12 @@ export const organizationAuthoredFieldsSchema = z
     displayName: z.string().trim().min(1).max(240).optional(),
     aliases: z.array(z.string().trim().min(1).max(240)).max(100).optional(),
     canonicalWebsite: httpUrlSchema.nullable().optional(),
-    authoredDescription: z.string().trim().max(4000).nullable().optional(),
+    authoredDescription: z
+      .string()
+      .trim()
+      .max(ORGANIZATION_DESCRIPTION_LIMIT)
+      .nullable()
+      .optional(),
     authoredLinks: z.array(organizationLinkSchema).max(50).optional(),
   })
   .strict();
@@ -107,7 +119,12 @@ export const organizationCreateInputSchema = z
     lifecycle: organizationLifecycleSchema.default("active"),
     stewardship: organizationStewardshipSchema.default("unclaimed"),
     canonicalWebsite: httpUrlSchema.nullable().default(null),
-    authoredDescription: z.string().trim().max(4000).nullable().default(null),
+    authoredDescription: z
+      .string()
+      .trim()
+      .max(ORGANIZATION_DESCRIPTION_LIMIT)
+      .nullable()
+      .default(null),
     authoredLinks: z.array(organizationLinkSchema).max(50).default([]),
   })
   .strict();

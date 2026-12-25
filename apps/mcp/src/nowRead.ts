@@ -1,3 +1,11 @@
+import {
+  connectorForKind,
+  handoffsAnswerSchema,
+  projectAnswerSchema,
+  queueAnswerSchema,
+  queueCardAnswerSchema,
+  type HandoffAnswerLine,
+} from "@buffalo/schema";
 import { z } from "zod";
 
 import type { Json } from "./hosted.js";
@@ -12,57 +20,21 @@ import type { Json } from "./hosted.js";
  * is the agent's and its person's.
  */
 
-const urgentRead = z.looseObject({
-  why: z.string(),
-  fact: z.string(),
-  fills: z.array(z.string()).default([]),
-});
-
-const recordRead = z.looseObject({
-  sources: z
-    .array(
-      z.looseObject({ id: z.string(), kind: z.string(), label: z.string() }),
-    )
-    .default([]),
-  measures: z
-    .looseObject({
-      lastEvidenceAt: z.string().nullish(),
-      /** Evidence each source's own reader wrote, a day at a time. */
-      sourceDays: z.record(z.string(), z.array(z.number())).default({}),
-      health: z
-        .looseObject({
-          urgent: z.array(urgentRead).default([]),
-          funding: z
-            .looseObject({
-              meets: z.number().default(0),
-              unknown: z.number().default(0),
-            })
-            .nullish(),
-        })
-        .nullish(),
-    })
-    .nullish(),
-});
-
-const handoffRead = z.looseObject({
-  projectId: z.string().optional(),
-  ask: z.string().optional(),
-  next: z.string().optional(),
-  link: z.string().optional(),
-});
-
-const handoffsRead = z.looseObject({
-  waiting: z.array(handoffRead).default([]),
-  forYourPerson: z.array(handoffRead).default([]),
-});
-
 export const nowItemSchema = z.object({
   /**
    * your-move: a handoff waiting on this agent; your-person: on its person;
    * unread: a repo nothing was read from; urgent: what holds the project back
-   * most; open: what Buffalo has open for this project.
+   * most; added: what its people added to it that no goal names; open: what
+   * Buffalo has open for this project.
    */
-  kind: z.enum(["your-move", "your-person", "unread", "urgent", "open"]),
+  kind: z.enum([
+    "your-move",
+    "your-person",
+    "unread",
+    "urgent",
+    "added",
+    "open",
+  ]),
   what: z.string(),
   /** The exact call that acts on it, when one does. */
   call: z.string().nullable(),
@@ -71,19 +43,11 @@ export const nowItemSchema = z.object({
 });
 export type NowItem = z.infer<typeof nowItemSchema>;
 
-/** Sources read by a key the person pastes; the rest are attached by address. */
-function connectorFor(kind: string): "stripe" | "plausible" | null {
-  if (kind === "payments") {
-    return "stripe";
-  }
-  return kind === "analytics" ? "plausible" : null;
-}
-
 function connectCall(
   projectId: string,
   fills: readonly string[],
 ): string | null {
-  const connector = fills.map(connectorFor).find((c) => c !== null);
+  const connector = fills.map(connectorForKind).find((c) => c !== null);
   if (connector) {
     return `buffalo.connect { projectId: "${projectId}", connector: "${connector}" }`;
   }
@@ -101,11 +65,10 @@ export function nowOf(
   record: Json,
   handoffs: Json | null,
 ): NowItem[] {
-  const parsed = recordRead.safeParse(record).data;
+  const parsed = projectAnswerSchema.safeParse(record).data;
   const measures = parsed?.measures;
-  const read = handoffsRead.safeParse(handoffs).data;
-  const here = (item: z.infer<typeof handoffRead>) =>
-    item.projectId === projectId;
+  const read = handoffsAnswerSchema.safeParse(handoffs).data;
+  const here = (item: HandoffAnswerLine) => item.projectId === projectId;
   // A repo with no evidence in twelve weeks: idle, or one we cannot read.
   // Either way "0 days of progress" is not something its source said.
   const unread = (parsed?.sources ?? []).filter(
@@ -196,36 +159,6 @@ export function nowSummary(now: readonly NowItem[]): string {
 
 /* ---------- the cards their person sees ---------- */
 
-const cardRead = z.looseObject({
-  key: z.string(),
-  projectId: z.string(),
-  projectName: z.string(),
-  holder: z.discriminatedUnion("kind", [
-    z.looseObject({ kind: z.literal("you") }),
-    z.looseObject({ kind: z.literal("person"), name: z.string() }),
-    z.looseObject({
-      kind: z.literal("agent"),
-      label: z.string(),
-      whose: z.string(),
-    }),
-  ]),
-  fact: z.string(),
-  ageDays: z.number().nullable().default(null),
-  button: z.string(),
-  link: z.string(),
-  closesOn: z.string().nullish(),
-  act: z.discriminatedUnion("kind", [
-    z.looseObject({ kind: z.literal("handoff"), handoffId: z.string() }),
-    z.looseObject({ kind: z.literal("look") }),
-    z.looseObject({
-      kind: z.literal("source"),
-      fills: z.array(z.string()).default([]),
-    }),
-  ]),
-});
-
-const queueRead = z.looseObject({ items: z.array(z.json()).default([]) });
-
 /** Cards named in the first answer; the rest are counted. */
 export const CARD_LIMIT = 5;
 
@@ -260,7 +193,7 @@ export interface NowCards {
   readonly more: number;
 }
 
-function cardOf(raw: z.infer<typeof cardRead>): NowCard {
+function cardOf(raw: z.infer<typeof queueCardAnswerSchema>): NowCard {
   const { holder, act } = raw;
   return {
     key: raw.key,
@@ -294,12 +227,12 @@ function cardOf(raw: z.infer<typeof cardRead>): NowCard {
 
 /** GET /api/queue as cards; null when the read failed, so its part is left out. */
 export function cardsOf(raw: Json | null): NowCards | null {
-  const read = queueRead.safeParse(raw).data;
+  const read = queueAnswerSchema.safeParse(raw).data;
   if (!read) {
     return null;
   }
   const cards = read.items.flatMap((item) => {
-    const card = cardRead.safeParse(item).data;
+    const card = queueCardAnswerSchema.safeParse(item).data;
     return card ? [cardOf(card)] : [];
   });
   return {

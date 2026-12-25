@@ -1,7 +1,9 @@
+import type { AgentToolName } from "@buffalo/schema";
+import { recordRoutes } from "@buffalo/project-client";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 
-import { READS, WRITES } from "./annotations.js";
+import { hintsFor } from "./annotations.js";
 import { content } from "./format.js";
 import { call } from "./hosted.js";
 
@@ -11,7 +13,7 @@ import { call } from "./hosted.js";
  * open stay the person's to press on the page, as sign-in promises.
  */
 
-export const ROLE_TOOL_NAMES = ["buffalo.roles", "buffalo.role_draft"] as const;
+export const ROLE_TOOL_NAMES = ["buffalo.roles", "buffalo.role_draft"] as const satisfies readonly AgentToolName[];
 
 export function registerRoleTools(server: McpServer): void {
   server.registerTool(
@@ -21,10 +23,10 @@ export function registerRoleTools(server: McpServer): void {
       description:
         "For a person who hires: each organization whose page they keep (organizations[].id, name, page) and its jobs. state is listed (read from the employer's site), posted, down (nobody said it was still open), filled, closed or draft; standing says it in words. Give your person the page to answer still hiring or filled, or to post a draft: you can't. To look for work use search_jobs.",
       inputSchema: {},
-      annotations: READS,
+      annotations: hintsFor("buffalo.roles"),
     },
     async () =>
-      content(await call("/api/agents/roles", "read your person's roles")),
+      content(await call(recordRoutes.roles(), "read your person's roles")),
   );
   server.registerTool(
     "buffalo.role_draft",
@@ -51,11 +53,11 @@ export function registerRoleTools(server: McpServer): void {
         location: z.string().min(1).max(160).optional(),
         apply: z.string().min(3).max(2000).optional(),
       },
-      annotations: WRITES,
+      annotations: hintsFor("buffalo.role_draft"),
     },
     async (draft) =>
       content(
-        await call("/api/agents/roles", "draft the job", {
+        await call(recordRoutes.roles(), "draft the job", {
           method: "POST",
           body: JSON.stringify(draft),
         }),

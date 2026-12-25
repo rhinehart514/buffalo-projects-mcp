@@ -1,11 +1,12 @@
 import {
   createAuthenticatedFetch,
-  createHttpProjectReadRepository,
+  listProjects,
+  recordRoutes,
 } from "@buffalo/project-client";
 import {
   RECORD_LIMITS,
-  isString,
   recordEventSchema,
+  recordIdSchema,
   type EventInput,
 } from "@buffalo/schema";
 import { readCliSession, updateCliSession } from "./cliSession.js";
@@ -46,16 +47,13 @@ function isErrnoException(value: unknown): value is NodeJS.ErrnoException {
   return value instanceof Error && "code" in value;
 }
 
-const eventsPath = (projectId: string) =>
-  `/api/projects/${encodeURIComponent(projectId)}/events`;
-
 /** POST /api/projects/:id/events. Idempotent by each event's clientId. */
 export function recordEvents(
   session: Session,
   projectId: string,
   events: EventInput[],
 ): Promise<Response> {
-  return createAuthenticatedFetch(session)(eventsPath(projectId), {
+  return createAuthenticatedFetch(session)(recordRoutes.events(projectId), {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ events }),
@@ -131,7 +129,9 @@ async function readEvents(
 ): Promise<TimelineEvent[] | null> {
   try {
     const response = await createAuthenticatedFetch(session)(
-      `${eventsPath(projectId)}?limit=${Math.min(200, Math.max(1, limit))}`,
+      recordRoutes.events(projectId, {
+        limit: Math.min(200, Math.max(1, limit)),
+      }),
     );
     return response.ok
       ? timelineSchema.parse(await response.json()).events
@@ -174,16 +174,16 @@ export async function contextCommand(options: CliOptions): Promise<number> {
 
   const limit = options.limit && options.limit > 0 ? options.limit : 15;
   const projectId = await projectIdFor(options);
-  const [projects, events] = await Promise.all([
-    createHttpProjectReadRepository(session)
-      .list()
-      .catch(() => []),
+  const [read, events] = await Promise.all([
+    listProjects(session).catch(() => null),
     projectId ? readEvents(session, projectId, limit) : null,
   ]);
+  const projects = read ?? [];
   const recent = events ?? [];
 
   if (options.json) {
-    printJson({ ok: true, projects, projectId, recent });
+    const answer = { ok: true, projects, projectId, recent };
+    printJson(read ? answer : { ...answer, projectsUnread: true });
     return 0;
   }
 
@@ -192,6 +192,9 @@ export async function contextCommand(options: CliOptions): Promise<number> {
     "What already happened, for context. Build on it; don't redo what's already done.",
     'Note something with `buffalo log "<what>"`; search the project with `buffalo recall "<topic>"`.',
   ];
+  if (!read) {
+    lines.push("", "(Your projects could not be read just now.)");
+  }
   if (projects.length) {
     lines.push("", "## Projects");
     for (const project of projects.slice(0, 8)) {
@@ -207,7 +210,7 @@ export async function contextCommand(options: CliOptions): Promise<number> {
       lines.push(`- ${event.title}${when ? ` (${when})` : ""} [${event.kind}]`);
     }
   }
-  if (!projects.length && !recent.length) {
+  if (read && !projects.length && !recent.length) {
     lines.push("", "(Nothing recorded yet: this is a fresh record.)");
   }
   if (projects.length && !projectId) {
@@ -352,8 +355,8 @@ export async function logSessionCommand(options: CliOptions): Promise<number> {
   try {
     const marker = await readCliSession();
     lastSha =
-      branch && marker.branch === branch && isString(marker.lastSha)
-        ? marker.lastSha
+      branch && marker.branch === branch
+        ? recordIdSchema.safeParse(marker.lastSha).data
         : undefined;
   } catch {
     lastSha = undefined;

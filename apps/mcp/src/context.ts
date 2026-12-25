@@ -28,8 +28,11 @@ export function resolveToken(): string | undefined {
   return contextToken() ?? process.env["BUFFALO_TOKEN"];
 }
 
+/** Where the hosted record lives, with no slash at the end. */
 export function resolveBaseUrl(): string {
   return (
-    contextBaseUrl() ?? process.env["BUFFALO_BASE_URL"] ?? defaultHostedBaseUrl
-  );
+    contextBaseUrl() ??
+    process.env["BUFFALO_BASE_URL"] ??
+    defaultHostedBaseUrl
+  ).replace(/\/+$/u, "");
 }

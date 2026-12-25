@@ -1,11 +1,5 @@
-// Hosted request failures fall into a few distinct buckets that each need a
-// different fix. A bare "failed with 429" sends people chasing rate limits when
-// the real cause is usually a Vercel firewall challenge at the edge — that
-// returns 429 + `x-vercel-mitigated` *before* the request reaches the app, so
-// the API key is irrelevant. Classify the response so the co-pilot can tell the
-// builder what is actually wrong and how to fix it.
+// A bare "failed with 429" says nothing to do: each kind here has its own fix.
 export type HostedFailureKind =
-  | "firewall"
   | "unauthorized"
   | "rate_limited"
   | "not_found"
@@ -25,25 +19,13 @@ export class HostedRequestError extends Error {
   }
 }
 
-// Accepts anything Response-shaped (status + headers.get), so it also works with
-// the fetch mocks used in tests.
 export function hostedRequestError(
-  response: { status: number; headers: { get(name: string): string | null } },
+  response: { status: number },
   action: string,
   detail?: string,
 ): HostedRequestError {
   const status = response.status;
   const suffix = detail ? ` Server said: ${detail}` : "";
-  // A Vercel firewall challenge returns 429 WITH this header before the app
-  // runs, so this branch must come ahead of the plain 429 branch.
-  const mitigated = response.headers.get("x-vercel-mitigated");
-  if (mitigated) {
-    return new HostedRequestError(
-      "firewall",
-      status,
-      `Blocked by the Vercel firewall before reaching Buffalo (x-vercel-mitigated: ${mitigated}) while trying to ${action}. This is NOT your API key — a bot-protection rule is challenging non-browser clients. Fix it on the Buffalo side: set the project's bot_protection managed rule to "log", or add a System Bypass rule for /api/*.${suffix}`,
-    );
-  }
   // 403 is the record refusing this act (a person's call, a retired kind,
   // another project's source), not a bad key: say what the server said.
   if (status === 403) {

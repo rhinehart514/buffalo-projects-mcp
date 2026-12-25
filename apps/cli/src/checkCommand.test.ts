@@ -1,5 +1,5 @@
 import { recordStageSchema } from "@buffalo/schema";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   analyzeHtml,
   decideStage,
@@ -9,6 +9,7 @@ import {
   findingsFor,
   nextStepFor,
   pricingLinks,
+  probeSite,
   type SiteProbe,
 } from "./checkCommand";
 
@@ -49,7 +50,7 @@ describe("analyzeHtml", () => {
       <meta property="og:image" content="/og.png">
       <script>var p = "$999";</script>
       <p>Home kit $49.95 + $7.95/mo</p>
-      <a href="https://buy.stripe.com/abc123">Buy</a>`);
+      <a href="https://buy.stripe.com/abc123">Buy</a>`, "https://kiln.example/");
     expect(signals.title).toBe("Kit");
     expect(signals.description).toBe("Home kit");
     expect(signals.ogImage).toBe(true);
@@ -62,16 +63,26 @@ describe("real checkout shapes", () => {
   it("counts a server-side checkout form and skips $0 tiers", () => {
     const signals = analyzeHtml(`
       <p>Free $0</p><p>Kit $295</p>
-      <form method="post" action="/checkout.php"><button>Buy</button></form>`);
+      <form method="post" action="/checkout.php"><button>Buy</button></form>`, "https://kiln.example/");
     expect(signals.checkoutLinks).toEqual(["/checkout.php"]);
     expect(signals.priceText).toBe("$295");
   });
 
   it("reads a schema.org offer price when the page renders prices in script", () => {
     const signals = analyzeHtml(
-      `<script type="application/ld+json">{"name":"Solo","price":"9","priceCurrency":"USD"}</script>`,
+      `<script type="application/ld+json">{"name":"Solo","price":"9","priceCurrency":"USD"}</script>`, "https://kiln.example/"
     );
     expect(signals.priceText).toBe("$9 (structured data)");
+  });
+
+  it("counts a checkout path on this site only, not a lookalike or an outside page", () => {
+    const signals = analyzeHtml(
+      `<a href="https://buy.stripe.com.evil.example/a">Pay</a>
+       <a href="https://news.example/order-in-the-court">News</a>
+       <a href="https://kiln.example/checkout">Buy</a>`,
+      "https://kiln.example/",
+    );
+    expect(signals.checkoutLinks).toEqual(["https://kiln.example/checkout"]);
   });
 
   it("follows same-site pricing links only", () => {
@@ -108,6 +119,53 @@ describe("decideStage", () => {
       stage: "idea",
       quiet: true,
     });
+  });
+});
+
+describe("the site's own check rules", () => {
+  it("counts a sign-in or bot wall as a live page, never something to fix", () => {
+    const walled = site({ status: 403, page: null });
+    expect(decideStage({ commits: 0, site: walled })).toMatchObject({
+      stage: "live",
+      quiet: false,
+    });
+    const findings = findingsFor({ repo, site: walled, days: 7 });
+    expect(findings.map((finding) => finding.level)).toEqual(["info"]);
+  });
+
+  it.each([403, 404, 503])("never reads the page behind a %i as the site's own", async (status) => {
+    vi.stubGlobal("fetch", async () => {
+      const response = new Response("<html><p>Blocked</p></html>", {
+        status,
+        headers: { "content-type": "text/html" },
+      });
+      Object.defineProperty(response, "url", { value: "http://kiln.example/" });
+      return response;
+    });
+    expect((await probeSite("http://kiln.example/")).page).toBeNull();
+    vi.unstubAllGlobals();
+  });
+
+  it("reads a Shopify or Etsy checkout, and calls an address with no answer Building", () => {
+    expect(
+      analyzeHtml(`<a href="https://kiln.myshopify.com/cart">Buy</a>`, "https://kiln.example/")
+        .checkoutLinks,
+    ).toEqual(["https://kiln.myshopify.com/cart"]);
+    expect(
+      decideStage({ commits: 0, site: site({ status: null, page: null }) })
+        .stage,
+    ).toBe("building");
+  });
+
+  it("leaves a platform's own certificate, sitemap and tags out", () => {
+    const channel = site({
+      url: "https://www.youtube.com/@kiln",
+      finalUrl: "https://www.youtube.com/@kiln",
+      tlsDaysLeft: 3,
+      sitemap: false,
+      page: { ...site().page!, description: null, ogImage: false },
+    });
+    expect(findingsFor({ repo, site: channel, days: 7 })).toEqual([]);
   });
 });
 

@@ -1,7 +1,9 @@
 import { hostedRequestError } from "./hosted.js";
+import { recordRoutes } from "./routes.js";
 import { recordProjectSchema } from "@buffalo/schema";
 
-export interface HttpProjectReadRepositoryOptions {
+/** Where the record is, and the login or key that reads it. */
+export interface HostedSession {
   baseUrl: string;
   token?: string;
   fetchImpl?: typeof fetch;
@@ -13,6 +15,7 @@ export {
   HostedRequestError,
   hostedRequestError,
 } from "./hosted.js";
+export { recordRoutes } from "./routes.js";
 
 export const DEFAULT_HTTP_TIMEOUT_MS = 15_000;
 
@@ -47,7 +50,7 @@ export function boundedFetch(
 }
 
 export function createAuthenticatedFetch(
-  options: HttpProjectReadRepositoryOptions,
+  options: HostedSession,
 ) {
   const configured = new URL(options.baseUrl);
   if (
@@ -72,10 +75,6 @@ export function createAuthenticatedFetch(
   };
 }
 
-function trimSlashes(value: string): string {
-  return value.replace(/^\/+|\/+$/g, "");
-}
-
 // The client has no zod of its own: it reads the record's answers with the
 // schemas it shares, keeping only the fields its callers use.
 const projectSummarySchema = recordProjectSchema
@@ -88,51 +87,24 @@ const projectSummarySchema = recordProjectSchema
     updatedAt: true,
   })
   .strip();
-type ProjectSummary = ReturnType<typeof projectSummarySchema.parse>;
+export type ProjectSummary = ReturnType<typeof projectSummarySchema.parse>;
 
 const emptyAnswer = recordProjectSchema.pick({}).strip();
 const portfolioSchema = emptyAnswer.extend({
   projects: emptyAnswer.extend({ project: projectSummarySchema }).array(),
 });
-const oneProjectSchema = emptyAnswer.extend({ project: projectSummarySchema });
 
-interface ProjectReader {
-  list(): Promise<ProjectSummary[]>;
-  get(projectId: string): Promise<ProjectSummary | null>;
-}
-
-/**
- * Authenticated reads of the project record (`/api/projects`) for the CLI.
- * A session or any Buffalo key works.
- */
-export function createHttpProjectReadRepository(
-  options: HttpProjectReadRepositoryOptions,
-): ProjectReader {
-  const fetcher = createAuthenticatedFetch(options);
-
-  return {
-    async list() {
-      const response = await fetcher("/api/projects", { method: "GET" });
-      if (!response.ok) {
-        throw hostedRequestError(response, "list your Buffalo projects");
-      }
-      return portfolioSchema
-        .parse(await response.json())
-        .projects.map((row) => row.project);
-    },
-
-    async get(projectId) {
-      const response = await fetcher(
-        `/api/projects/${encodeURIComponent(trimSlashes(projectId))}`,
-        { method: "GET" },
-      );
-      if (response.status === 404) {
-        return null;
-      }
-      if (!response.ok) {
-        throw hostedRequestError(response, "read this Buffalo project");
-      }
-      return oneProjectSchema.parse(await response.json()).project;
-    },
-  };
+/** Every project this login or key reaches. */
+export async function listProjects(
+  session: HostedSession,
+): Promise<ProjectSummary[]> {
+  const response = await createAuthenticatedFetch(session)(
+    recordRoutes.projects(),
+  );
+  if (!response.ok) {
+    throw hostedRequestError(response, "list your Buffalo projects");
+  }
+  return portfolioSchema
+    .parse(await response.json())
+    .projects.map((row) => row.project);
 }

@@ -1,67 +1,43 @@
-import { z } from "zod";
+import {
+  fundingAnswerSchema,
+  handoffsAnswerSchema,
+  projectAnswerSchema,
+} from "@buffalo/schema";
+import type { z } from "zod";
 
+import {
+  addedOf,
+  addedWords,
+  buffaloDay,
+  buffaloDayAfter,
+  DAY_MS,
+  dayWord,
+  programIdOf,
+  type DatedItem,
+} from "./added.js";
 import type { Json } from "./hosted.js";
 
 /**
  * buffalo.now { brief: true }: a check-in short enough to sit in a morning
  * brief. An assistant that runs in the background spends its person's own
  * plan on every character it reads, so the picking happens here: one change,
- * one deadline, one thing only they can answer, and nothing about a project
- * for being quiet. A part that could not be read says so, never "nothing".
+ * one date (what the project's people added to it, before a program nobody
+ * picked), one thing only they can answer, and nothing about a project for
+ * being quiet. A part that could not be read says so, never "nothing".
  */
 
 /** How far back a change is still news. */
 const CHANGED_DAYS = 7;
 /** How far ahead a deadline is worth a line. */
 const DEADLINE_DAYS = 30;
-const DAY_MS = 86_400_000;
 
 /** What moved, most telling first; a site check or a note is not a change. */
 const CHANGE_KINDS = ["release", "deploy", "done", "commit"];
 
-const recordRead = z.looseObject({
-  recent: z.array(
-    z.looseObject({
-      kind: z.string(),
-      title: z.string(),
-      at: z.string(),
-      url: z.string().nullish(),
-    }),
-  ),
-});
-
-const fundingRead = z.looseObject({
-  programs: z.array(
-    z.looseObject({
-      id: z.string(),
-      name: z.string(),
-      deadline: z.string().nullable(),
-      status: z.string(),
-      fit: z.string(),
-      sourceUrl: z.string(),
-      checkedAt: z.string(),
-      submitted: z.boolean(),
-    }),
-  ),
-  missing: z.array(
-    z.looseObject({ question: z.string(), programs: z.array(z.string()) }),
-  ),
-});
-type Funding = z.infer<typeof fundingRead>;
-
-const handoffsRead = z.looseObject({
-  forYourPerson: z.array(z.looseObject({ ask: z.string(), link: z.string() })),
-});
-
-/** YYYY-MM-DD in Buffalo, the day program deadlines are stated in. */
-function buffaloDay(at: Date): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "America/New_York",
-  }).format(at);
-}
+type Funding = z.infer<typeof fundingAnswerSchema>;
 
 function changedLine(raw: Json | null, now: Date): string {
-  const read = recordRead.safeParse(raw).data;
+  const read = projectAnswerSchema.safeParse(raw).data;
   if (!read) {
     return "Changed: could not be read just now.";
   }
@@ -84,7 +60,7 @@ function changedLine(raw: Json | null, now: Date): string {
 
 function nextDeadline(funding: Funding, now: Date) {
   const today = buffaloDay(now);
-  const last = buffaloDay(new Date(now.getTime() + DEADLINE_DAYS * DAY_MS));
+  const last = buffaloDayAfter(now, DEADLINE_DAYS);
   return funding.programs
     .flatMap((program) =>
       program.deadline !== null &&
@@ -100,7 +76,25 @@ function nextDeadline(funding: Funding, now: Date) {
     .at(0);
 }
 
-function deadlineLine(funding: Funding | undefined, now: Date): string {
+/** The soonest thing the project's people added to it, within the same days. */
+function nextAdded(
+  record: Json | null,
+  funding: Json | null,
+  now: Date,
+): DatedItem | undefined {
+  const last = buffaloDayAfter(now, DEADLINE_DAYS);
+  return addedOf(record, funding, now).dated.find((item) => item.date <= last);
+}
+
+function dateLine(
+  added: DatedItem | undefined,
+  funding: Funding | undefined,
+  now: Date,
+  site: string,
+): string {
+  if (added) {
+    return `Next: ${addedWords(added)}, ${dayWord(added.kind)} ${added.date} (${site}${added.path})`;
+  }
   if (!funding) {
     return "Deadline: could not be read just now.";
   }
@@ -111,18 +105,21 @@ function deadlineLine(funding: Funding | undefined, now: Date): string {
   const fit =
     program.fit === "open"
       ? "the project's facts meet its stated rules"
-      : "whether its stated rules admit this project waits on a company fact";
+      : program.fit === "check"
+        ? "we can't tell from its page whether it takes this project, so read it first"
+        : "whether its stated rules admit this project waits on a company fact";
   return `Deadline: ${program.name} closes ${program.deadline}; ${fit}. Source: ${program.sourceUrl}, checked ${program.checkedAt.slice(0, 10)}`;
 }
 
-/** A handoff waiting on them comes first; then the fact the deadline above turns on. */
+/** A handoff waiting on them comes first; then the fact the date above turns on. */
 function questionLine(
   handoffs: Json | null,
+  added: DatedItem | undefined,
   funding: Funding | undefined,
   now: Date,
   site: string,
 ): string | null {
-  const read = handoffsRead.safeParse(handoffs).data;
+  const read = handoffsAnswerSchema.safeParse(handoffs).data;
   const waiting = read?.forYourPerson.at(0);
   if (waiting) {
     return `Needs you: "${waiting.ask}" (${waiting.link})`;
@@ -130,7 +127,10 @@ function questionLine(
   if (!read) {
     return "Needs you: what waits on you could not be read just now.";
   }
-  const program = funding ? nextDeadline(funding, now) : undefined;
+  const addedId = added && programIdOf(added);
+  const program = added
+    ? funding?.programs.find((each) => each.id === addedId)
+    : funding && nextDeadline(funding, now);
   const missing = funding?.missing.find(
     (fact) => program !== undefined && fact.programs.includes(program.id),
   );
@@ -152,16 +152,17 @@ export function briefingText(input: {
 }): string {
   const { focus, handoffs, at, site } = input;
   const funding = focus
-    ? fundingRead.safeParse(focus.funding).data
+    ? fundingAnswerSchema.safeParse(focus.funding).data
     : undefined;
+  const added = focus ? nextAdded(focus.record, focus.funding, at) : undefined;
   return [
     focus
       ? `Buffalo Projects, ${focus.name}:`
       : `Buffalo Projects: no project yet. Start one at ${site}/projects`,
     ...(focus
-      ? [changedLine(focus.record, at), deadlineLine(funding, at)]
+      ? [changedLine(focus.record, at), dateLine(added, funding, at, site)]
       : []),
-    questionLine(handoffs, funding, at, site),
+    questionLine(handoffs, added, funding, at, site),
   ]
     .filter((line) => line !== null)
     .join("\n");

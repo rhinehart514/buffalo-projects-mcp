@@ -4,7 +4,6 @@ import {
   cohortInterestSchema,
   cohortInterestSubmissionSchema,
   storedCheckSchema,
-  workEntrySourceSchema,
 } from "./index";
 
 describe("shared schemas", () => {
@@ -22,11 +21,6 @@ describe("shared schemas", () => {
         communicationConsent: false,
       }),
     ).toThrow();
-  });
-
-  it("names every provenance a WorkEntry write can carry", () => {
-    expect(workEntrySourceSchema.safeParse("manual").success).toBe(true);
-    expect(workEntrySourceSchema.safeParse("raw_event").success).toBe(false);
   });
 
   it("strips contact fields from unsubscribed rows", () => {

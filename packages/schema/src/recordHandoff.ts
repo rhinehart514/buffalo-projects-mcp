@@ -9,7 +9,7 @@ import {
 
 /**
  * A handoff: work handed between people and agents on one Project, in the
- * A2A task shape (12/14). One object with a state and its history; nothing
+ * A2A task shape. One object with a state and its history; nothing
  * opens on its own, nothing is matched or ranked, and an agent never marks
  * done what needs a person's consent.
  */
@@ -110,8 +110,8 @@ const outsideName = z.string().trim().min(1).max(HANDOFF_LIMITS.outsideName);
 
 /**
  * Who a handoff is to: a person on the Project, or one agent key. Kept
- * generic so a Team member is a person like any other. Outside the project
- * (12/17): a Buffalo account by its handle, or anyone by a private link the
+ * generic so a Team member is a person like any other. Outside the project:
+ * a Buffalo account by its handle, or anyone by a private link the
  * asker passes on. Either way the answer is the same, so a handle never
  * says whether its account exists.
  */
@@ -169,7 +169,7 @@ export function handoffPartyView(party: HandoffParty): HandoffPartyView {
 }
 
 /**
- * What closes a handoff by itself (12/17): evidence one of the project's
+ * What closes a handoff by itself: evidence one of the project's
  * attached sources writes after the handoff was made. A deploy or release,
  * a commit (each optionally with text its title contains), the site check
  * passing, a measure reaching a value, or a page answering at an address on
@@ -255,7 +255,7 @@ export const handoffConsentSchema = z
 export type HandoffConsent = z.infer<typeof handoffConsentSchema>;
 
 /**
- * The rules that may open or hand back work with no person asking (12/17),
+ * The rules that may open or hand back work with no person asking,
  * each off until a team's owner (or the owner of a project in no team) turns
  * it on. Fixed, visible and explainable: a site check failing opens "Get
  * <site> answering again"; a handoff waiting 3 days on someone's move goes
@@ -461,7 +461,7 @@ export type HandoffOutsideMove = z.infer<typeof handoffOutsideMoveSchema>;
 
 /**
  * A line on the account of whoever did the work, private to them, written
- * when a handoff they or their agent held completes (12/17). Deleted with
+ * when a handoff they or their agent held completes. Deleted with
  * their account.
  */
 export const deliveredLineSchema = z
@@ -532,7 +532,7 @@ export function handoffView(handoff: Handoff): HandoffView {
 }
 
 /**
- * A shared note (12/18): a few lines about one project, shared by an
+ * A shared note: a few lines about one project, shared by an
  * unlisted link (`/s/[token]`) without the project itself. Whoever opens it
  * sees the project's name, the note, who wrote it (a person, or an agent by
  * its label) and these links, nothing else.

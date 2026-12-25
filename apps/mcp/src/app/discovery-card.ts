@@ -1,3 +1,4 @@
+import { eventScheduleLabel } from "@buffalo/schema/eventSchedule";
 import { JobPaySchema, FACT_ORIGINS } from "@buffalo/schema/jobPay";
 /** Standard MCP Apps bridge. All authoritative records arrive through tool results. */
 import {
@@ -396,24 +397,6 @@ export function startDiscoveryApp(): App {
     group.append(info);
     return group;
   }
-  function eventSchedule(raw: string): string {
-    const parts = /^(\d{4}-\d{2}-\d{2})(?:\s+(.+))?$/u.exec(raw);
-    if (!parts) return raw;
-    const date = new Date(`${parts[1]}T12:00:00Z`);
-    if (
-      !Number.isFinite(date.getTime()) ||
-      date.toISOString().slice(0, 10) !== parts[1]
-    )
-      return raw;
-    const label = new Intl.DateTimeFormat("en-US", {
-      weekday: "short",
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-      timeZone: "UTC",
-    }).format(date);
-    return parts[2] ? `${label} · ${parts[2]}` : label;
-  }
   const media = z
     .record(
       z.string(),
@@ -518,7 +501,7 @@ export function startDiscoveryApp(): App {
       node(
         "p",
         "detail",
-        eventSchedule(text(event["dateOrCadence"])) || "Date not stated",
+        eventScheduleLabel(text(event["dateOrCadence"])) || "Date not stated",
       ),
     );
     const detail = details([

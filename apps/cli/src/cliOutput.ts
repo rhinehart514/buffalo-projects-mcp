@@ -110,8 +110,6 @@ const NEXT_AFTER: Readonly<Record<HostedFailureKind, string>> = {
     "Check the project id: `buffalo context` lists your projects with their ids.",
   invalid: "Fix what the server named and run the command again.",
   conflict: "It changed since you read it: run the command again.",
-  firewall:
-    'A bot-protection rule is blocking API clients — set Buffalo\'s bot_protection rule to "log" (see the MCP README), then retry.',
   rate_limited: "Wait a few seconds and retry.",
   server: "Buffalo had a server error — retry shortly.",
   unknown:
@@ -120,7 +118,7 @@ const NEXT_AFTER: Readonly<Record<HostedFailureKind, string>> = {
 
 /** Convert a failed hosted response into a stable CLI error contract. */
 export function hostedActionError(
-  response: { status: number; headers: { get(name: string): string | null } },
+  response: { status: number },
   action: string,
   baseUrl: string,
   detail?: string,

@@ -10,7 +10,7 @@ import { run } from "./index";
 describe("CLI output and hosted error contract", () => {
   it("turns unauthorized hosted responses into a reconnect action", () => {
     const error = hostedActionError(
-      { status: 401, headers: { get: () => null } },
+      { status: 401 },
       "read your record",
       "https://buffaloprojects.com/",
     );
@@ -24,7 +24,7 @@ describe("CLI output and hosted error contract", () => {
 
   it("keeps a refused act (403) apart from a bad login", () => {
     const error = hostedActionError(
-      { status: 403, headers: { get: () => null } },
+      { status: 403 },
       "record a note",
       "https://buffaloprojects.com/",
     );
@@ -35,7 +35,7 @@ describe("CLI output and hosted error contract", () => {
 
   it("points a wrong id at the list of ids", () => {
     const error = hostedActionError(
-      { status: 404, headers: { get: () => null } },
+      { status: 404 },
       "read the brief",
       "https://buffaloprojects.com/",
     );

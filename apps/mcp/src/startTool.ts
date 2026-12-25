@@ -1,8 +1,9 @@
-import { RECORD_LIMITS } from "@buffalo/schema";
+import { recordRoutes } from "@buffalo/project-client";
+import { startedAnswerSchema, RECORD_LIMITS } from "@buffalo/schema";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 
-import { WRITES_OUTSIDE } from "./annotations.js";
+import { hintsFor } from "./annotations.js";
 import { content } from "./format.js";
 import { call, type Json } from "./hosted.js";
 
@@ -91,28 +92,6 @@ const startItemSchema = z
   })
   .strict();
 
-const startedSchema = z.looseObject({
-  project: z.looseObject({
-    id: z.string(),
-    name: z.string(),
-    line: z.string().optional(),
-  }),
-  started: z.boolean(),
-  sources: z
-    .array(
-      z.looseObject({
-        label: z.string(),
-        history: z.string().nullable(),
-        confirm: z
-          .object({ code: z.string(), service: z.string(), place: z.string() })
-          .nullable()
-          .optional(),
-        install: z.string().nullable().optional(),
-      }),
-    )
-    .default([]),
-});
-
 type Outcome =
   | {
       clientId: string;
@@ -187,7 +166,7 @@ export function registerStartTool(server: McpServer): void {
       inputSchema: {
         projects: z.array(startItemSchema).min(1).max(START_MAX),
       },
-      annotations: WRITES_OUTSIDE,
+      annotations: hintsFor("buffalo.start"),
     },
     async (rawInput) => {
       const { projects } = z
@@ -202,12 +181,12 @@ export function registerStartTool(server: McpServer): void {
           continue;
         }
         try {
-          const raw = await call("/api/projects", "start the project", {
+          const raw = await call(recordRoutes.projects(), "start the project", {
             method: "POST",
             body: JSON.stringify(item),
             timeoutMs: START_TIMEOUT_MS,
           });
-          const started = startedSchema.parse(raw);
+          const started = startedAnswerSchema.parse(raw);
           outcomes.push({
             clientId: item.clientId,
             projectId: started.project.id,

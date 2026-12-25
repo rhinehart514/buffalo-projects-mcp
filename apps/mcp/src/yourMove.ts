@@ -6,7 +6,7 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { z } from "zod";
 
 /**
- * In-band wake (12/17): nothing is ever sent to an agent, so every buffalo.*
+ * In-band wake: nothing is ever sent to an agent, so every buffalo.*
  * answer starts with one line when handoffs wait on its key or its person.
  * The count is read after the tool's own work, so it includes what that call
  * just did; the host caches it for a few seconds. A count that fails is left
@@ -23,10 +23,7 @@ function withLine(result: CallToolResult, waiting: number): CallToolResult {
   }
   return {
     ...result,
-    content: [
-      { type: "text", text: yourMoveLine(waiting) },
-      ...result.content,
-    ],
+    content: [{ type: "text", text: yourMoveLine(waiting) }, ...result.content],
   };
 }
 

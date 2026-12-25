@@ -137,7 +137,7 @@ export function leanRecord(record: Json, detail: boolean): Json {
 
 /** A portfolio row as far as picking the busiest needs it. */
 interface ActivityRow {
-  readonly state?: { readonly activity?: readonly number[] } | undefined;
+  readonly state: { readonly activity: readonly number[] } | null;
 }
 
 /** How many of the newest days say what someone is working on now. */
@@ -191,10 +191,7 @@ function leanRow(row: Json): Json {
           ];
         }
         return key === "project"
-          ? [
-              key,
-              without(value, (name) => ROW_PROJECT_LEFT_OUT.includes(name)),
-            ]
+          ? [key, without(value, (name) => ROW_PROJECT_LEFT_OUT.includes(name))]
           : [key, value];
       }),
   );

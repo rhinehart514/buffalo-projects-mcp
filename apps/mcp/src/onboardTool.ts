@@ -1,8 +1,9 @@
-import { RECORD_LIMITS } from "@buffalo/schema";
+import { recordRoutes } from "@buffalo/project-client";
+import { planAnswerSchema, RECORD_LIMITS } from "@buffalo/schema";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 
-import { READS } from "./annotations.js";
+import { cardMeta, hintsFor } from "./annotations.js";
 import { content } from "./format.js";
 import { call } from "./hosted.js";
 import { START_MAX, TAKEN_HINT } from "./startTool.js";
@@ -59,7 +60,9 @@ const candidateSchema = z
     fork: z
       .boolean()
       .optional()
-      .describe("True when it is a fork (gh's isFork). Set aside, not offered first."),
+      .describe(
+        "True when it is a fork (gh's isFork). Set aside, not offered first.",
+      ),
     archived: z
       .boolean()
       .optional()
@@ -69,41 +72,7 @@ const candidateSchema = z
 
 type Candidate = z.infer<typeof candidateSchema>;
 
-const planSchema = z.object({
-  candidates: z.array(
-    z.looseObject({
-      clientId: z.string(),
-      name: z.string(),
-      line: z.string().optional(),
-      repo: z.string().optional(),
-      site: z.string().optional(),
-      pushedAt: z.string().optional(),
-      status: z.enum(["new", "yours", "taken", "invalid"]),
-      projectId: z.string().nullable(),
-      note: z.string(),
-    }),
-  ),
-  projects: z.array(
-    z.object({
-      id: z.string(),
-      name: z.string(),
-      team: z
-        .object({ id: z.string(), name: z.string().nullable() })
-        .nullable(),
-    }),
-  ),
-  teams: z.array(
-    z.looseObject({
-      id: z.string(),
-      name: z.string(),
-      role: z.string(),
-      link: z.string(),
-    }),
-  ),
-  wants: z.array(z.string()),
-});
-
-type Plan = z.infer<typeof planSchema>;
+type Plan = z.infer<typeof planAnswerSchema>;
 type PlannedCandidate = Plan["candidates"][number];
 
 interface Step {
@@ -418,16 +387,14 @@ export function registerOnboardTool(server: McpServer, appUri?: string): void {
       title: "Plan bringing projects in",
       description: `Read-only: writes nothing. Call it first when your person says to bring in a project or set up a team, and when you are working in a repo buffalo.now does not show. Send candidates your person really has (the repo you are in, ones they name, gh repo list; never a sample). Each comes back with status: new, yours (already a project: projectId), taken (someone else's; whose stays private) or invalid (note says why), and setAside when it looks like a fork, placeholder or second copy. Also their projects, leftovers (ones that look like placeholders), teams, wants, and steps in order: projects (buffalo.start with the one or two they are working on now, never the whole list; choices offers the ${PICK_NOW} newest), team, put-in. Each step has done, says and the exact call; next names the open one. Call it again whenever your person starts something new. You cannot publish or change a project's ownership or status.`,
       inputSchema,
-      annotations: READS,
-      _meta: appUri
-        ? { ui: { resourceUri: appUri, visibility: ["model", "app"] } }
-        : undefined,
+      annotations: hintsFor("buffalo.onboard"),
+      _meta: cardMeta(appUri),
     },
     async (rawInput) => {
       const candidates: Candidate[] =
         z.object(inputSchema).parse(rawInput).candidates ?? [];
-      const plan = planSchema.parse(
-        await call("/api/projects/plan", "plan bringing projects in", {
+      const plan = planAnswerSchema.parse(
+        await call(recordRoutes.plan(), "plan bringing projects in", {
           method: "POST",
           body: JSON.stringify({
             // fork and archived only decide what is offered first, here.

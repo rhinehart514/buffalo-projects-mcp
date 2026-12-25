@@ -8,7 +8,8 @@ import {
   EVENT_KIND_RULES,
   eventKindSchema,
   isRetiredKind,
-  KEY_CONNECTOR_KIND,
+  connectorForKind,
+  sourceKindsWhere,
   keyConnectorSchema,
   recordEventSchema,
   recordProjectSchema,
@@ -206,15 +207,21 @@ describe("sources read with a key (12/14)", () => {
     ]);
   });
 
-  it("maps every connector to a source kind", () => {
-    for (const connector of keyConnectorSchema.options) {
-      expect(sourceKindSchema.options).toContain(KEY_CONNECTOR_KIND[connector]);
-    }
+  it("has a connector for every kind read with a key, and only those", () => {
+    const keyed = sourceKindsWhere(({ readBy }) => readBy === "key");
+    expect(
+      sourceKindSchema.options.filter((kind) => connectorForKind(kind)),
+    ).toEqual(sourceKindSchema.options.filter((kind) => keyed.includes(kind)));
+    expect(connectorForKind("payments")).toBe("stripe");
+    expect(connectorForKind("analytics")).toBe("plausible");
   });
 
   it("takes a connector and a key, nothing else", () => {
     expect(
-      sourceConnectSchema.parse({ connector: "stripe", key: " not-a-real-key " }),
+      sourceConnectSchema.parse({
+        connector: "stripe",
+        key: " not-a-real-key ",
+      }),
     ).toEqual({ connector: "stripe", key: "not-a-real-key" });
     expect(() =>
       sourceConnectSchema.parse({

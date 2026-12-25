@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /**
- * A Team (docs/product.md, 12/14): a few people running Projects together,
+ * A Team (docs/product.md): a few people running Projects together,
  * from two cofounders to a venture studio or an Organization's program. People
  * join only by an invite they accept or by a join link an owner can turn off.
  * The team's table reads its Projects' measures; nothing here measures people.
@@ -181,7 +181,7 @@ export const teamValueInputSchema = z
 export type TeamValueInput = z.infer<typeof teamValueInputSchema>;
 
 /**
- * What an agent asks its person to change about a team (12/15): put some of
+ * What an agent asks its person to change about a team: put some of
  * the person's projects in it, add a column, start a team with projects they
  * own, or open a join link they gave it. Each change becomes one approval on
  * a handoff's page (a join, the team's own join page); the change happens

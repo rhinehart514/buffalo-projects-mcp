@@ -13,6 +13,10 @@
     "./jobPay": {
       "types": "./dist/jobPay.d.ts",
       "default": "./dist/jobPay.js"
+    },
+    "./eventSchedule": {
+      "types": "./dist/eventSchedule.d.ts",
+      "default": "./dist/eventSchedule.js"
     }
   },
   "scripts": {

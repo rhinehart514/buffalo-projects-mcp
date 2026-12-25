@@ -13,7 +13,7 @@ export function hostedReadConfig() {
 
   if (!token) {
     throw new Error(
-      `Buffalo Projects needs a key. Connect to ${baseUrl.replace(/\/+$/g, "")}/api/agent/mcp and sign in, or make an agent key at ${baseUrl.replace(/\/+$/g, "")}/agents.`,
+      `Buffalo Projects needs a key. Connect to ${baseUrl}/api/agent/mcp and sign in, or make an agent key at ${baseUrl}/agents.`,
     );
   }
 
@@ -23,7 +23,7 @@ export function hostedReadConfig() {
 export async function hostedFetch(
   path: string,
   init: RequestInit = {},
-  /** For a call that waits on purpose, such as a long read of signals. */
+  /** For a call that waits while an outside source is read. */
   options: { timeoutMs?: number } = {},
 ): Promise<Response> {
   return createAuthenticatedFetch({

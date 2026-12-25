@@ -6,7 +6,8 @@ import { dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import {
   createAuthenticatedFetch,
-  createHttpProjectReadRepository,
+  listProjects,
+  recordRoutes,
 } from "@buffalo/project-client";
 
 import { recordProjectSchema } from "@buffalo/schema";
@@ -257,7 +258,7 @@ export async function folderProject(
   }
   try {
     const response = await createAuthenticatedFetch(session)(
-      `/api/projects/lookup?kind=repo&ref=${encodeURIComponent(origin)}`,
+      recordRoutes.lookup({ kind: "repo", ref: origin }),
     );
     const found = response.ok
       ? lookupSchema.safeParse(await response.json().catch(() => null)).data
@@ -276,11 +277,8 @@ export async function folderProject(
 export async function whichProjectError(
   session: { baseUrl: string; token: string } | null,
 ): Promise<CliActionError> {
-  const projects = session
-    ? await createHttpProjectReadRepository(session)
-        .list()
-        .catch(() => [])
-    : [];
+  const read = session ? await listProjects(session).catch(() => null) : [];
+  const projects = read ?? [];
   const host = (session?.baseUrl ?? defaultHostedBaseUrl).replace(/\/+$/u, "");
   const listed = projects
     .slice(0, 8)
@@ -290,6 +288,8 @@ export async function whichProjectError(
     error: "Which project? This folder isn't linked to one.",
     next: projects.length
       ? `Your projects:\n${listed}\nRun \`buffalo setup --project <id>\` here to link this folder (or pass --project <id> once).`
+      : !read
+        ? `Your projects could not be read just now. Try again, or pass --project <id> (the id in the project's address on ${host}).`
       : `You have no projects yet. Add one by pasting its repo or site at ${host}/check, then run \`buffalo setup\` here.`,
     baseUrl: host,
   });
