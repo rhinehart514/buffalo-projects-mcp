@@ -69,6 +69,10 @@ export const agentCallArgsSchema = z
     // buffalo.share: only whether they were sent, never their text.
     text: z.string().optional().catch(undefined),
     off: z.string().optional().catch(undefined),
+    orderPage: z
+      .record(z.string(), z.unknown())
+      .optional()
+      .catch(undefined),
     name: z.string().optional().catch(undefined),
     line: z.string().optional().catch(undefined),
   })
@@ -194,13 +198,27 @@ const TOOLS: Readonly<Record<AgentToolName, AgentTool>> = {
   "buffalo.share": {
     acts: "writes-outside",
     // What it did, never the note's text.
-    keeps: ({ off, text }) => ({ kind: off ? "off" : text ? "note" : "list" }),
-    line: ({ detail, p }) =>
+    keeps: ({ off, text, orderPage }) => ({
+      kind: orderPage
+        ? Object.keys(orderPage).length
+          ? "order-page"
+          : "orders"
+        : off
+          ? "off"
+          : text
+            ? "note"
+            : "list",
+    }),
+    line: ({ detail, p, whose }) =>
       detail.kind === "off"
         ? ["Turned", `off a note shared from ${p}`]
         : detail.kind === "note"
           ? ["Shared", `a note about ${p} by link`]
-          : ["Read", `the notes shared from ${p}`],
+          : detail.kind === "order-page"
+            ? ["Drafted", `${whose} order page`]
+            : detail.kind === "orders"
+              ? ["Read", `${whose} order page and orders`]
+              : ["Read", `the notes shared from ${p}`],
   },
   "buffalo.funding": {
     acts: "reads",

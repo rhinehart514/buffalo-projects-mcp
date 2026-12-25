@@ -19,6 +19,7 @@ const kept: AccountKept = {
   follows: 4,
   organizationRequests: 1,
   shareLinks: 2,
+  orders: 0,
   emailSignups: 1,
   signInLinks: 1,
 };

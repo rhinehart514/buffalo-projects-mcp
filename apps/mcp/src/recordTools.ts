@@ -28,6 +28,7 @@ import { call, jsonSchema, projectIdInputSchema, type Json } from "./hosted.js";
 import { busiestRow, leanAgents, leanPortfolio, leanRecord } from "./lean.js";
 import { nowItemSchema, nowOf, nowSummary } from "./nowRead.js";
 import { registerAccountTool } from "./accountTool.js";
+import { orderPageCall, orderPageInput } from "./orderPageTool.js";
 import { withPreview } from "./preview.js";
 import { registerNowTool } from "./nowTool.js";
 import { registerOnboardTool } from "./onboardTool.js";
@@ -83,6 +84,11 @@ function register<Schema extends z.ZodObject<z.ZodRawShape>>(
   );
 }
 
+/** A tool's own types, kept while it waits to be registered. */
+const tool = <Schema extends z.ZodObject<z.ZodRawShape>>(
+  each: RecordTool<Schema>,
+) => each;
+
 const jsonObjectSchema = z.record(z.string(), jsonSchema);
 
 /**
@@ -137,6 +143,87 @@ export function withoutStorageFields(record: Json): Json {
   };
 }
 
+/** buffalo.share: one note, by link. */
+const shareTool = tool({
+  name: "buffalo.share",
+  title: "Share a note about a project by link, without the project",
+  description: `Share one note about a project (an update, a milestone, a question) on an unlisted link, without sharing the project. With text, and up to ${SHARED_NOTE_LIMITS.links} links: returns note.link for your person to send; you never send it. Whoever opens it sees the project's name, the note, its links and who wrote it, nothing else. Write only what your person asked to share and the record supports. With off (a note's token): that link stops working. With neither: the notes shared so far. Your person must own the project. Attributed to this key; you still cannot publish the project or change its ownership or status.`,
+  schema: z
+    .object({
+      projectId: projectIdInputSchema,
+      text: z
+        .string()
+        .trim()
+        .min(1)
+        .max(SHARED_NOTE_LIMITS.text)
+        .describe(
+          "The note, as your person would send it. Plain text; line breaks are kept.",
+        )
+        .optional(),
+      links: z
+        .array(handoffArtifactSchema)
+        .max(SHARED_NOTE_LIMITS.links)
+        .describe(
+          "With text: links shown under the note, e.g. a release or a demo.",
+        )
+        .optional(),
+      off: z
+        .string()
+        .regex(/^[\w-]{32}$/u)
+        .describe("A shared note's token (notes[].token) to turn off.")
+        .optional(),
+    })
+    .strict(),
+  handler: async ({ projectId, text, links, off }) => {
+    if (off && text) {
+      throw new Error(
+        "Pass text to share a note or off to turn one off, not both.",
+      );
+    }
+    if (off) {
+      return call(
+        recordRoutes.sharedNotes(projectId, { token: off }),
+        "turn the note off",
+        {
+          method: "DELETE",
+        },
+      );
+    }
+    if (!text) {
+      return call(
+        recordRoutes.sharedNotes(projectId),
+        "read the shared notes",
+      );
+    }
+    return call(recordRoutes.sharedNotes(projectId), "share the note", {
+      method: "POST",
+      body: JSON.stringify({ text, links: links ?? [] }),
+    });
+  },
+});
+
+/** The note, and the order page beside it while order pages are open. */
+function registerShareTool(server: McpServer, orderPages: boolean): void {
+  if (!orderPages) {
+    register(server, shareTool);
+    return;
+  }
+  register(server, {
+    ...shareTool,
+    title: "Share a note about a project by link, or draft its order page",
+    schema: shareTool.schema.extend({ orderPage: orderPageInput }),
+    handler: async ({ orderPage, ...note }) => {
+      if (!orderPage) {
+        return shareTool.handler(note);
+      }
+      if (note.text || note.links || note.off) {
+        throw new Error("Pass orderPage on its own, without a note.");
+      }
+      return orderPageCall(note.projectId, orderPage);
+    },
+  });
+}
+
 export interface RecordToolOptions {
   /**
    * Whether the caller may change a project's name and line (the manage
@@ -149,6 +236,8 @@ export interface RecordToolOptions {
    * that draw MCP Apps show buffalo.project's and buffalo.team's results in it.
    */
   readonly projectsAppUri?: string;
+  /** Order pages are open (ORDER_PAGES_OPEN): buffalo.share reads and drafts them. */
+  readonly orderPages?: boolean;
   /**
    * How many handoffs wait on this key or its person. When given, every
    * buffalo.* answer starts with "Waiting on you or your person: N handoffs (buffalo.handoffs)"
@@ -350,63 +439,7 @@ Etsy, Eventbrite and Indiegogo don't allow readers and are refused, as is a sour
       });
     },
   });
-  register(server, {
-    name: "buffalo.share",
-    title: "Share a note about a project by link, without the project",
-    description: `Share one note about a project (an update, a milestone, a question) on an unlisted link, without sharing the project. With text, and up to ${SHARED_NOTE_LIMITS.links} links: returns note.link for your person to send; you never send it. Whoever opens it sees the project's name, the note, its links and who wrote it, nothing else. Write only what your person asked to share and the record supports. With off (a note's token): that link stops working. With neither: the notes shared so far. Your person must own the project. Attributed to this key; you still cannot publish the project or change its ownership or status.`,
-    schema: z
-      .object({
-        projectId: projectIdInputSchema,
-        text: z
-          .string()
-          .trim()
-          .min(1)
-          .max(SHARED_NOTE_LIMITS.text)
-          .describe(
-            "The note, as your person would send it. Plain text; line breaks are kept.",
-          )
-          .optional(),
-        links: z
-          .array(handoffArtifactSchema)
-          .max(SHARED_NOTE_LIMITS.links)
-          .describe(
-            "With text: links shown under the note, e.g. a release or a demo.",
-          )
-          .optional(),
-        off: z
-          .string()
-          .regex(/^[\w-]{32}$/u)
-          .describe("A shared note's token (notes[].token) to turn off.")
-          .optional(),
-      })
-      .strict(),
-    handler: async ({ projectId, text, links, off }) => {
-      if (off && text) {
-        throw new Error(
-          "Pass text to share a note or off to turn one off, not both.",
-        );
-      }
-      if (off) {
-        return call(
-          recordRoutes.sharedNotes(projectId, { token: off }),
-          "turn the note off",
-          {
-            method: "DELETE",
-          },
-        );
-      }
-      if (!text) {
-        return call(
-          recordRoutes.sharedNotes(projectId),
-          "read the shared notes",
-        );
-      }
-      return call(recordRoutes.sharedNotes(projectId), "share the note", {
-        method: "POST",
-        body: JSON.stringify({ text, links: links ?? [] }),
-      });
-    },
-  });
+  registerShareTool(server, options.orderPages === true);
   if (options.canManage !== false) {
     registerUpdateTool(server);
   }

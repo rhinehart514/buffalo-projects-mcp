@@ -87,6 +87,12 @@ describe("agent tools", () => {
     expect(said("buffalo.share", { kind: "off" })).toBe(
       "Turned off a note shared from ky",
     );
+    expect(said("buffalo.share", { kind: "order-page" })).toBe(
+      "Drafted ky’s order page",
+    );
+    expect(said("buffalo.share", { kind: "orders" })).toBe(
+      "Read ky’s order page and orders",
+    );
     expect(said("buffalo.share", { kind: "note" }, false)).toBe(
       "Tried to share a note about ky by link",
     );
@@ -141,6 +147,12 @@ describe("agent tools", () => {
     });
     expect(kept("buffalo.share", { off: "token" })).toEqual({ kind: "off" });
     expect(kept("buffalo.share", {})).toEqual({ kind: "list" });
+    expect(kept("buffalo.share", { orderPage: {} })).toEqual({
+      kind: "orders",
+    });
+    expect(
+      kept("buffalo.share", { orderPage: { title: "Secret candles" } }),
+    ).toEqual({ kind: "order-page" });
     expect(kept("buffalo.handoff", { handoffId: "h1" })).toEqual({
       kind: "move",
     });

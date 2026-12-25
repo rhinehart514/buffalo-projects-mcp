@@ -47,6 +47,7 @@ export const recordRoutes = {
   agentHelp: (projectId: string) => inProject(projectId, "/agent-help"),
   sharedNotes: (projectId: string, query: { token?: string } = {}) =>
     withQuery(inProject(projectId, "/shared-notes"), query),
+  orderPage: (projectId: string) => inProject(projectId, "/order-page"),
   funding: (projectId: string, query: { program?: string | undefined } = {}) =>
     withQuery(inProject(projectId, "/funding"), query),
   projectHandoffs: (projectId: string, query: { state?: "all" } = {}) =>

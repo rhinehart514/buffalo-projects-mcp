@@ -22,3 +22,4 @@ export * from "./pageCheck";
 export * from "./htmlEntities";
 export * from "./recordAnswers";
 export * from "./accountKept";
+export * from "./orderPage";

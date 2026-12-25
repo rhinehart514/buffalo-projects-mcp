@@ -33,6 +33,8 @@ export const accountKeptSchema = z.object({
   /** Requests to keep an Organization's page, pending or answered. */
   organizationRequests: count,
   shareLinks: count,
+  /** Orders sent to an order page they opened, with who sent them. */
+  orders: count,
   /** Tuesday night updates and old email alerts, kept by address. */
   emailSignups: count,
   /** Sign-in links sent to the address and not yet used. */
