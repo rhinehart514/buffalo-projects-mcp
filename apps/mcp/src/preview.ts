@@ -20,7 +20,7 @@ import { call, type Json } from "./hosted.js";
  */
 
 const PREVIEW_HELP =
-  "true: write nothing; answers what this call would send and who would see it, to show your person first.";
+  "true: write nothing; answers what would be sent and who would see it, to show your person first.";
 
 const inputFields = z.record(z.string(), z.instanceof(z.ZodType));
 const argsSchema = z.record(z.string(), z.json());

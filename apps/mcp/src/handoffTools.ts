@@ -44,7 +44,7 @@ const handoffIdSchema = z
   .max(128)
   .regex(/^[A-Za-z0-9_-]+$/u)
   .describe(
-    "The handoff's id: the id of any handoff buffalo.handoffs or buffalo.handoff returned.",
+    "The id of a handoff from buffalo.handoffs or buffalo.handoff.",
   );
 
 const sinceSchema = z
