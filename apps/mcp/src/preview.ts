@@ -91,7 +91,10 @@ export function withPreview(server: McpServer): void {
         wrote: false,
         tool: name,
         would: args,
-        seenBy: args["steps"]
+        seenBy:
+          name === "buffalo.role_sync"
+            ? "Anyone: these jobs go public on Buffalo Projects at once, and ones missing from the list come down. The organization’s team can undo each change."
+            : args["steps"]
           ? "Each person sees only their own steps; nobody else on the project sees one until they accept it. Attributed to this key. Nothing here is public."
           : await seenBy(args["projectId"]),
       };

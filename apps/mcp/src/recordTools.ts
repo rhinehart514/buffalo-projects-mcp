@@ -191,10 +191,7 @@ const shareTool = tool({
       );
     }
     if (!text) {
-      return call(
-        recordRoutes.sharedNotes(projectId),
-        "read the shared notes",
-      );
+      return call(recordRoutes.sharedNotes(projectId), "read the shared notes");
     }
     return call(recordRoutes.sharedNotes(projectId), "share the note", {
       method: "POST",
@@ -239,6 +236,8 @@ export interface RecordToolOptions {
   readonly projectsAppUri?: string;
   /** Order pages are open (ORDER_PAGES_OPEN): buffalo.share reads and drafts them. */
   readonly orderPages?: boolean;
+  /** Agents keeping jobs current is open: buffalo.role_sync is listed. */
+  readonly agentPosting?: boolean;
   /** The scout is open to this caller (PROJECT_SCOUT_OPEN): buffalo.scout is listed. */
   readonly scout?: boolean;
   /**
@@ -454,7 +453,7 @@ Etsy, Eventbrite and Indiegogo don't allow readers and are refused, as is a sour
   }
   registerHandoffTools(server, options.projectsAppUri);
   registerTeamTools(server, options.projectsAppUri);
-  registerRoleTools(server);
+  registerRoleTools(server, { sync: options.agentPosting === true });
   registerWeekTools(server, { cursor: options.weekCursor });
   registerNowTool(server);
   registerAccountTool(server);
