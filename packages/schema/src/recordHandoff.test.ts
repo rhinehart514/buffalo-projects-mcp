@@ -11,6 +11,7 @@ import {
   handoffOutsideMoveSchema,
   handoffSchema,
   handoffStateSchema,
+  handoffStepsSchema,
   handoffUpdateSchema,
   handoffView,
   routeKindSchema,
@@ -206,5 +207,43 @@ describe("what someone outside a project will send (12/17)", () => {
         artifacts: [{ url: "https://sam.example/fix" }],
       }).success,
     ).toBe(true);
+  });
+});
+
+describe("next steps from a check-in", () => {
+  const step = { projectId: "p1", ask: "Order clay" };
+  const sent = { checkIn: "2026-12-22", steps: [step] };
+
+  it("take a day and the steps, and nothing said at the check-in", () => {
+    expect(handoffStepsSchema.parse(sent)).toEqual(sent);
+    for (const wrong of [
+      { ...sent, checkIn: "Tuesday" },
+      { ...sent, checkIn: "2026-12-22T23:00:00.000Z" },
+      { ...sent, steps: [] },
+      { ...sent, steps: Array(31).fill(step) },
+      { ...sent, notes: "Everything we said" },
+      { ...sent, steps: [{ ...step, said: "Bo is behind" }] },
+    ]) {
+      expect(handoffStepsSchema.safeParse(wrong).success).toBe(false);
+    }
+  });
+
+  it("read as suggested until accepted, and leave every other handoff as it was", () => {
+    const plain = handoffSchema.parse(stored);
+    expect(plain).not.toHaveProperty("checkIn");
+    expect(handoffView(plain)).not.toHaveProperty("checkIn");
+    const words = (state: string, accepted: boolean) =>
+      handoffView(
+        handoffSchema.parse({
+          ...stored,
+          state,
+          checkIn: { on: "2026-12-22", accepted },
+        }),
+      ).stateWords;
+    expect(words("submitted", false)).toBe("Suggested");
+    expect(words("failed", false)).toBe("Dropped");
+    expect(words("canceled", false)).toBe("Taken back");
+    expect(words("working", true)).toBe(HANDOFF_STATE_WORDS.working);
+    expect(words("failed", true)).toBe(HANDOFF_STATE_WORDS.failed);
   });
 });

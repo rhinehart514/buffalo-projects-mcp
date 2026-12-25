@@ -37,6 +37,16 @@ export const handoffLineSchema = z.looseObject({
   /** The page a person opens. */
   link: z.string().nullable().default(null),
   closesWhen: z.string().nullable().default(null),
+  state: z.string().nullable().default(null),
+  closedBy: z.string().nullable().default(null),
+  /** Only on a next step from a check-in. */
+  checkIn: z
+    .looseObject({
+      on: z.string(),
+      by: z.string().optional(),
+      accepted: z.boolean(),
+    })
+    .optional(),
 });
 export type HandoffAnswerLine = z.infer<typeof handoffLineSchema>;
 
@@ -45,12 +55,27 @@ export const oneHandoffAnswerSchema = z.looseObject({
   handoff: handoffLineSchema,
 });
 
+/** POST /api/handoffs: each step suggested, or why it wasn't, in the order sent. */
+export const handoffStepsAnswerSchema = z.looseObject({
+  steps: z.array(
+    z.looseObject({
+      ask: z.string(),
+      handoff: handoffLineSchema
+        .extend({ outsideLink: z.string().optional() })
+        .nullable(),
+      error: z.string().nullable(),
+    }),
+  ),
+});
+
 /** GET /api/handoffs */
 export const handoffsAnswerSchema = z.looseObject({
   waiting: z.array(handoffLineSchema).default([]),
   forYourPerson: z.array(handoffLineSchema).default([]),
   asked: z.array(handoffLineSchema).default([]),
   changed: z.array(handoffLineSchema).nullable().default(null),
+  /** What your person accepted at the last check-in, and older steps still open. */
+  lastCheckIn: z.array(handoffLineSchema).default([]),
   delivered: z
     .array(
       z.looseObject({

@@ -91,7 +91,9 @@ export function withPreview(server: McpServer): void {
         wrote: false,
         tool: name,
         would: args,
-        seenBy: await seenBy(args["projectId"]),
+        seenBy: args["steps"]
+          ? "Each person sees only their own steps; nobody else on the project sees one until they accept it. Attributed to this key. Nothing here is public."
+          : await seenBy(args["projectId"]),
       };
       return content(answer, previewText(answer));
     };

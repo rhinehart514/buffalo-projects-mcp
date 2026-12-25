@@ -38,6 +38,8 @@ export const HANDOFF_LIMITS = Object.freeze({
   ruleActionsPerDay: 5,
   /** Standing routes one project or team holds: one per kind of ask. */
   routesPerScope: 20,
+  /** Next steps sent from one check-in in one call. */
+  stepsPerCheckIn: 30,
 });
 
 const id = z
@@ -46,6 +48,7 @@ const id = z
   .max(128)
   .regex(/^[A-Za-z0-9_-]+$/u);
 const iso = z.string().datetime();
+const day = z.iso.date();
 const link = z
   .string()
   .trim()
@@ -355,6 +358,17 @@ export const switchboardChangeSchema = z.union([
 ]);
 export type SwitchboardChange = z.infer<typeof switchboardChangeSchema>;
 
+/**
+ * On a next step that came out of a check-in: the check-in's date, and
+ * the day it is due. Nothing else about the check-in is kept: not the notes,
+ * and not who was there. Until the person it is for accepts it, only the two
+ * sides see it and it is nobody's open work.
+ */
+export const handoffCheckInSchema = z
+  .object({ on: day, by: day.optional(), accepted: z.boolean() })
+  .strict();
+export type HandoffCheckIn = z.infer<typeof handoffCheckInSchema>;
+
 export const handoffSchema = z
   .object({
     id,
@@ -382,6 +396,8 @@ export const handoffSchema = z
     evidence: handoffEvidenceSchema.nullable().default(null),
     /** The rule that opened it, when no person asked. */
     rule: handoffRuleTagSchema.nullable().default(null),
+    /** Only on a next step from a check-in; left off everything else. */
+    checkIn: handoffCheckInSchema.optional(),
     createdAt: iso,
     updatedAt: iso,
     /* Stored for queries; computed from the fields above on every write. */
@@ -418,9 +434,37 @@ export const handoffCreateSchema = z
   .strict();
 export type HandoffCreate = z.infer<typeof handoffCreateSchema>;
 
+/**
+ * The next steps from one check-in, each for one person on one project. Only
+ * these reach the service: the notes stay with whoever's agent read them.
+ */
+export const handoffStepsSchema = z
+  .object({
+    checkIn: day,
+    steps: z
+      .array(
+        z
+          .object({
+            projectId: id,
+            ask: z.string().trim().min(1).max(HANDOFF_LIMITS.ask),
+            /** Left out: the person sending these. */
+            to: handoffPartyInputSchema.optional(),
+            by: day.optional(),
+            doneWhen: doneWhenSchema.optional(),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(HANDOFF_LIMITS.stepsPerCheckIn),
+  })
+  .strict();
+export type HandoffSteps = z.infer<typeof handoffStepsSchema>;
+
 export const handoffUpdateSchema = z
   .object({
     state: handoffStateSchema.exclude(["submitted"]),
+    /** Only when accepting a next step from a check-in: your words for it. */
+    ask: z.string().trim().min(1).max(HANDOFF_LIMITS.ask).optional(),
     message: z.string().trim().min(1).max(HANDOFF_LIMITS.message).optional(),
     artifacts: z
       .array(handoffArtifactSchema)
@@ -539,9 +583,26 @@ export function handoffView(handoff: Handoff): HandoffView {
     ...shown,
     from: handoffPartyView(handoff.from),
     to: handoffPartyView(handoff.to),
-    stateWords: HANDOFF_STATE_WORDS[handoff.state],
+    stateWords: handoffStateWords(handoff),
   };
 }
+
+/** Its state in words; a next step nobody accepted yet has its own. */
+export function handoffStateWords({
+  state,
+  checkIn,
+}: Pick<Handoff, "state" | "checkIn">): string {
+  const suggested = checkIn?.accepted === false;
+  return (
+    (suggested && SUGGESTED_STATE_WORDS[state]) || HANDOFF_STATE_WORDS[state]
+  );
+}
+
+const SUGGESTED_STATE_WORDS: Readonly<Partial<Record<HandoffState, string>>> = {
+  submitted: "Suggested",
+  failed: "Dropped",
+  canceled: "Taken back",
+};
 
 /**
  * A shared note: a few lines about one project, shared by an
