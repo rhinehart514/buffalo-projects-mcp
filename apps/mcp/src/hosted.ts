@@ -63,10 +63,10 @@ export async function call(
   return jsonSchema.parse(await response.json());
 }
 
-/** A project id, described so an agent knows where to get one. */
+/** A project id. */
 export const projectIdInputSchema = z
   .string()
   .min(1)
   .max(128)
   .regex(/^[A-Za-z0-9_-]+$/u)
-  .describe("projects[].project.id from buffalo.project.");
+  .describe("From buffalo.project.");

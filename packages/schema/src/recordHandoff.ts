@@ -624,6 +624,8 @@ export const sharedNoteInputSchema = z
       .array(handoffArtifactSchema)
       .max(SHARED_NOTE_LIMITS.links)
       .default([]),
+    /** The last Buffalo day its link opens; left out, it opens until turned off. */
+    endsOn: z.iso.date().optional(),
   })
   .strict();
 export type SharedNoteInput = z.infer<typeof sharedNoteInputSchema>;

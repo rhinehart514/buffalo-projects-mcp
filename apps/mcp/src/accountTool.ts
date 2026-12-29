@@ -311,7 +311,7 @@ export function registerAccountTool(server: McpServer): void {
     {
       title: "What Buffalo Projects holds about your person",
       description:
-        "What Buffalo Projects knows about your person, who can see it and how to remove it. `you`: their name, handle, line and page. `holds`: each kind of thing kept for them, counted in full, with the tool that reads it (null when only the page shows it) and the page where they change it. `wants`: what they said they want. `agents`: every agent connected to their account, what each may do and when it was last used (you: true is you). `notRead`: parts not read this time; never say those are empty. `publicly` says what is public and `change` where only they remove an agent, a project or their account. Reads only; you never delete for them.",
+        "What Buffalo Projects knows about your person, who can see it and how to remove it: you (their profile), holds (each kind of thing kept, counted, with the tool and page for it), wants, agents (each one connected, what it may do, when last used), notRead (never say those are empty), publicly, and change (where only they remove an agent, a project or their account). Reads only.",
       inputSchema: {},
       annotations: hintsFor("buffalo.account"),
     },

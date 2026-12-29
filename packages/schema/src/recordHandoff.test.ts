@@ -15,6 +15,7 @@ import {
   handoffUpdateSchema,
   handoffView,
   routeKindSchema,
+  sharedNoteInputSchema,
 } from "./recordHandoff";
 import { agentEventKindSchema, EVENT_KIND_RULES } from "./projectRecord";
 
@@ -245,5 +246,16 @@ describe("next steps from a check-in", () => {
     expect(words("canceled", false)).toBe("Taken back");
     expect(words("working", true)).toBe(HANDOFF_STATE_WORDS.working);
     expect(words("failed", true)).toBe(HANDOFF_STATE_WORDS.failed);
+  });
+});
+
+describe("a shared note's last day", () => {
+  it("is a calendar day, or left out to open until turned off", () => {
+    const parse = (more: { endsOn?: string }) =>
+      sharedNoteInputSchema.safeParse({ text: "Shipped", ...more });
+    expect(parse({}).data).toEqual({ text: "Shipped", links: [] });
+    expect(parse({ endsOn: "2026-12-25" }).data?.endsOn).toBe("2026-12-25");
+    expect(parse({ endsOn: "2026-02-30" }).success).toBe(false);
+    expect(parse({ endsOn: "2026-12-25T00:00:00Z" }).success).toBe(false);
   });
 });

@@ -6,7 +6,6 @@ import {
   connectionsAnswerSchema,
   portfolioAnswerSchema,
   agentEventInputSchema,
-  agentEventKindSchema,
   changesCursorSchema,
   FOCUS_MINUTES,
   handoffArtifactSchema,
@@ -50,8 +49,7 @@ import { withYourMove } from "./yourMove.js";
  * instructions carry the full version once, and ten copies of a paragraph
  * cost an agent's context more than they teach it.
  */
-const RECORD_RULE =
-  "Private and attributed to this key; you cannot publish or change a project's ownership or status.";
+const RECORD_RULE = "Private and attributed to this key; you cannot publish.";
 
 interface RecordTool<Schema extends z.ZodObject<z.ZodRawShape>> {
   readonly name: AgentToolName;
@@ -148,7 +146,7 @@ export function withoutStorageFields(record: Json): Json {
 const shareTool = tool({
   name: "buffalo.share",
   title: "Share a note about a project by link, without the project",
-  description: `Share one note about a project (an update, a milestone, a question) on an unlisted link, without sharing the project. With text, and up to ${SHARED_NOTE_LIMITS.links} links: returns note.link for your person to send; you never send it. Whoever opens it sees the project's name, the note, its links and who wrote it, nothing else. Write only what your person asked to share and the record supports. With off (a note's token): that link stops working. With neither: the notes shared so far. Your person must own the project. Attributed to this key; you still cannot publish the project or change its ownership or status.`,
+  description: `Share one note about a project on an unlisted link; the project itself you cannot publish. text, and up to ${SHARED_NOTE_LIMITS.links} links: returns note.link for your person to send; you never send it. Whoever opens it sees the project's name, the note, its links and who wrote it. Write only what your person asked to share and the record supports. off turns a note's link off. Neither: the notes shared so far. Your person must own the project.`,
   schema: z
     .object({
       projectId: projectIdInputSchema,
@@ -157,21 +155,17 @@ const shareTool = tool({
         .trim()
         .min(1)
         .max(SHARED_NOTE_LIMITS.text)
-        .describe(
-          "The note, as your person would send it. Plain text; line breaks are kept.",
-        )
+        .describe("As your person would send it, in plain text.")
         .optional(),
       links: z
         .array(handoffArtifactSchema)
         .max(SHARED_NOTE_LIMITS.links)
-        .describe(
-          "With text: links shown under the note, e.g. a release or a demo.",
-        )
+        .describe("With text.")
         .optional(),
       off: z
         .string()
         .regex(/^[\w-]{32}$/u)
-        .describe("A shared note's token (notes[].token) to turn off.")
+        .describe("notes[].token")
         .optional(),
     })
     .strict(),
@@ -268,10 +262,10 @@ export function registerRecordTools(
         .safeParse(result).data?.now;
       return now ? nowSummary(now) : undefined;
     },
-    description: `Your projects, or one project's record (call buffalo.now first in a session).
-- No projectId: every project you can reach with its Stage, failing checks and team; projects[].project.id is the projectId every other tool takes, and next names the one that moved most. agents lists your person's agents here; agents: true adds agents.recent and agents.calls, the log of what they called.
-- projectId: now (what is your move with the exact call, what waits on your person with its link, what holds it back), brief (the owners' notes), record (state, sources, people, its 20 newest events, lineage, and added: jobs, events and funding its people kept, and photos: the days and words of the pictures its people added themselves, which are what they say and never evidence), agentHelp (the share of commits an AI co-wrote) and changesCursor. Pass that back as since for everything recorded after it.
-record.measures is twelve weeks as facts, read from its connected sources: record.measures.reported counts what you reported on a source we can't read, record.measures.skeleton lists the slots a project fills and the kinds of source that fill each, and backBurner is true when a person moved it to the back burner. Only what a source read moves its Stage: do the work, or connect a source. ${RECORD_RULE}`,
+    description: `Your projects, or one project's record.
+- No projectId: every project you can reach with its Stage, failing checks and team; projects[].project.id is the projectId every other tool takes. agents: true adds agents.calls, what your person's agents called.
+- projectId: now (your move with the exact call, what waits on your person with its link, what holds it back), brief (the owners' notes), record (sources, people, newest events, measures, and what its people added: their photos' words are what they say, never evidence), agentHelp (the share of commits an AI co-wrote) and changesCursor, to pass back as since.
+record.measures is twelve weeks of facts from connected sources; record.measures.reported is what you said about a source we can't read; record.measures.skeleton is the slots a project fills and what kind of source fills each; backBurner: a person moved it to the back burner. Only what a source read moves its Stage: do the work, or connect a source. ${RECORD_RULE} Nor change its owner or status.`,
     schema: z
       .object({
         projectId: projectIdInputSchema.optional(),
@@ -282,20 +276,16 @@ record.measures is twelve weeks as facts, read from its connected sources: recor
           .max(128)
           .regex(/^[A-Za-z0-9_-]+$/u)
           .describe(
-            "Without projectId: only this team's projects. teams[].id from buffalo.team.",
+            "Without projectId: only this team's. teams[].id from buffalo.team.",
           )
           .optional(),
         detail: z
           .boolean()
-          .describe(
-            "With projectId: also the daily series behind the measures, the evidence windows and every photo. Leave it out unless you are charting.",
-          )
+          .describe("Also the daily series and every photo. Only for charting.")
           .optional(),
         agents: z
           .boolean()
-          .describe(
-            "Without projectId: also what agents recorded lately and the log of their calls.",
-          )
+          .describe("Without projectId: also what agents did lately.")
           .optional(),
       })
       .strict(),
@@ -364,7 +354,7 @@ record.measures is twelve weeks as facts, read from its connected sources: recor
   register(server, {
     name: "buffalo.record",
     title: "Record events on a project",
-    description: `Record what happened on one project, up to 50 events a call. Give each a clientId you would reuse on retry (a run id, commit sha): retries never duplicate. Kinds you can write: ${agentEventKindSchema.options.join(", ")}. focus says what you are on now and expires in ${FOCUS_MINUTES} minutes; submission is for after a person sent an application, with data { programId, receiptUrl }. Decisions are a person's and work items stay in your own tracker: record a note instead. What you record is your claim: Stage and anything public move only on what a source shows. On a source we can't read (attach it with buffalo.attach and pass its sourceId), a commit, release, deploy or measure counts in your person's own charts, marked as reported. ${RECORD_RULE}`,
+    description: `Record what happened on a project. Reuse each clientId on retry (a run id, a commit sha): it never duplicates. focus is what you are on now, for ${FOCUS_MINUTES} minutes; submission is after a person sent an application, with data { programId, receiptUrl }. A decision is a person's: record a note. What you record is your claim: Stage moves only on what a source shows. For a source we can't read, attach it and pass its sourceId: your commits, releases, deploys and measures then count in your person's own charts, marked as reported. ${RECORD_RULE}`,
     schema: z
       .object({
         projectId: projectIdInputSchema,
@@ -380,11 +370,11 @@ record.measures is twelve weeks as facts, read from its connected sources: recor
   register(server, {
     name: "buffalo.attach",
     title: "Attach a source to a project",
-    description: `Attach a source to a project, read now and every night with no key: a GitHub repo (twelve weeks of history), a site, a channel (YouTube, Substack, Medium, a podcast, any RSS), a package (npm, PyPI, Hugging Face), a store (Shopify), events (a Luma calendar or Meetup group), a campaign (Kickstarter), a doc, tool, device or business. Not sure which? Pass kind site with the address (kind repo for a repository) and it is attached as what it is. Attach one again to read it now.
-The answer's history says what happened: read, nightly, unreadable, unconfirmed or null.
-- unconfirmed, with a confirm code: your person puts the code in its public description, README or bio, then you attach it again. Channels, packages, events, stores and campaigns aren't read until then. A GitHub repo is read right away but counts for your person alone until then (gh repo edit --description, with their yes).
-- unreadable with install: a private repo. Your person installs the GitHub app at that link, on only the repositories they pick, then you attach it again.
-Etsy, Eventbrite and Indiegogo don't allow readers and are refused, as is a source another project confirmed. ${RECORD_RULE}`,
+    description: `Attach a source to a project, read now and every night: a GitHub repo, a site, a channel (YouTube, Substack, Medium, podcast, RSS), a package (npm, PyPI, Hugging Face), a Shopify store, events (Luma, Meetup), a Kickstarter campaign, a doc, tool, device or business. Not sure? kind site with the address (repo for a repository). Attach it again to read it now.
+history says what happened.
+- unconfirmed, with a confirm code: your person puts the code in its public description, README or bio, then you attach it again. Most aren't read until then; a GitHub repo is read but counts for your person alone.
+- unreadable with install: a private repo. Your person installs the GitHub app at that link, then you attach it again.
+Etsy, Eventbrite, Indiegogo and a source another project confirmed are refused. ${RECORD_RULE}`,
     schema: z
       .object({
         projectId: projectIdInputSchema,
@@ -410,7 +400,7 @@ Etsy, Eventbrite and Indiegogo don't allow readers and are refused, as is a sour
   register(server, {
     name: "buffalo.connect",
     title: "Connect a source Buffalo Projects reads itself",
-    description: `Connect Stripe (payments, customers) or Plausible (people reached) so Buffalo Projects reads it every night. Without key: returns connectLink, the page where your person pastes the key themselves; prefer this. With key: a read-only key your person gave you (Stripe: a restricted key, rk_live_ or rk_test_, with Read on Charges and Customers, never an sk_ secret key; Plausible: a Stats API key plus site, e.g. example.com). It is checked, stored sealed and never shown again. Once connected, numbers you report for that source are never charted. Needs the sources scope and a project your person owns. ${RECORD_RULE}`,
+    description: `Connect Stripe or Plausible so its numbers are read every night. Without key: returns connectLink, where your person pastes the key themselves; prefer this. With key: a read-only key your person gave you (Stripe: a restricted rk_ key with Read on Charges and Customers, never an sk_ secret key; Plausible: a Stats API key plus site). It is stored sealed and never shown again. Your person must own the project. A number you report yourself for one of these is never charted. ${RECORD_RULE}`,
     schema: z
       .object({
         projectId: projectIdInputSchema,

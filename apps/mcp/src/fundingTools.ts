@@ -14,7 +14,9 @@ import { call, projectIdInputSchema } from "./hosted.js";
  * with an agent's own key; the public MCP never reads a private record.
  */
 
-export const FUNDING_TOOL_NAMES = ["buffalo.funding"] as const satisfies readonly AgentToolName[];
+export const FUNDING_TOOL_NAMES = [
+  "buffalo.funding",
+] as const satisfies readonly AgentToolName[];
 
 const programIdSchema = z
   .string()
@@ -26,7 +28,7 @@ export function registerFundingTools(server: McpServer): void {
     {
       title: "Funding for a project, from its record",
       description:
-        "Funding for one project, from its record. Without programId: every open program, ones its confirmed company facts fit first, which ones someone already applied to, and the questions still unanswered, asked once. With programId: that program's packet: each requirement quoted from the organizer's page and answered by a confirmed fact or marked missing, what the record shows with its sources, and any earlier submission. Draft from the packet only and never invent an answer; ask a person the missing ones once. A person sends the application; you never submit. After they do, record it with buffalo.record kind submission, data { programId, receiptUrl }. For programs in general, use search_funding.",
+        "Funding for one project, from its record. No programId: every open program, ones its confirmed company facts fit first, which ones someone applied to, and the questions still unanswered. programId: that program's packet: each requirement quoted, answered by a confirmed fact or marked missing. Draft only from the packet and ask a person the missing ones once. A person sends the application, you never submit; then buffalo.record kind submission. For programs in general, search_funding.",
       inputSchema: {
         projectId: projectIdInputSchema,
         programId: programIdSchema.optional(),

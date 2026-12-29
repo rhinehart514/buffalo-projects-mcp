@@ -19,8 +19,7 @@ import { call, type Json } from "./hosted.js";
  * record's own rules run only on the real call.
  */
 
-const PREVIEW_HELP =
-  "true: write nothing; answers what would be sent and who would see it, to show your person first.";
+const PREVIEW_HELP = "true: writes nothing, shows what would happen.";
 
 const inputFields = z.record(z.string(), z.instanceof(z.ZodType));
 const argsSchema = z.record(z.string(), z.json());
@@ -58,7 +57,12 @@ export function previewText(preview: Preview): string {
 export function withPreview(server: McpServer): void {
   const register = server.registerTool.bind(server);
   const wrapped: McpServer["registerTool"] = (name, config, callback) => {
-    const fields = inputFields.safeParse(config.inputSchema).data;
+    // A capability hands over its whole schema; the older tools, its fields.
+    const whole =
+      config.inputSchema instanceof z.ZodObject ? config.inputSchema : null;
+    const fields = inputFields.safeParse(
+      whole?.shape ?? config.inputSchema,
+    ).data;
     if (
       !name.startsWith("buffalo.") ||
       config.annotations?.readOnlyHint !== false ||
@@ -94,20 +98,22 @@ export function withPreview(server: McpServer): void {
         seenBy:
           name === "buffalo.role_sync"
             ? "Anyone: these jobs go public on Buffalo Projects at once, and ones missing from the list come down. The organization’s team can undo each change."
-            : args["steps"]
-          ? "Each person sees only their own steps; nobody else on the project sees one until they accept it. Attributed to this key. Nothing here is public."
-          : await seenBy(args["projectId"]),
+            : name === "buffalo.save_to_list"
+              ? "Only your person, on their own list, where they can change it or take it off. Attributed to this key. Nothing here is public."
+              : args["steps"]
+                ? "Each person sees only their own steps; nobody else on the project sees one until they accept it. Attributed to this key. Nothing here is public."
+                : await seenBy(args["projectId"]),
       };
       return content(answer, previewText(answer));
     };
     // SAFETY: `forward` takes and returns exactly what `callback` does.
     const handler = forward as typeof callback;
     // The same config with one more optional input field.
+    const flag = { preview: z.boolean().optional().describe(PREVIEW_HELP) };
     const withFlag = Object.assign({}, config, {
-      inputSchema: {
-        ...fields,
-        preview: z.boolean().optional().describe(PREVIEW_HELP),
-      },
+      inputSchema: whole?.extend(flag) ?? { ...fields, ...flag },
+      // A preview answers something else, so neither is promised.
+      outputSchema: undefined,
     });
     return register(name, withFlag, handler);
   };

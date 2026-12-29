@@ -26,7 +26,7 @@ const candidateSchema = z
       .min(1)
       .max(RECORD_LIMITS.clientId)
       .describe(
-        `Your stable id for it, the one buffalo.start will get: e.g. "github:owner/name".`,
+        'Your stable id: "github:owner/name". buffalo.start gets the same one.',
       ),
     name: z.string().trim().min(1).max(RECORD_LIMITS.nameLength),
     line: z
@@ -34,9 +34,7 @@ const candidateSchema = z
       .trim()
       .max(RECORD_LIMITS.lineLength)
       .optional()
-      .describe(
-        "One line: what it is. Leave it out to use the repo's description.",
-      ),
+      .describe("What it is. The repo's description by default."),
     repo: z
       .string()
       .trim()
@@ -44,29 +42,13 @@ const candidateSchema = z
       .max(500)
       .optional()
       .describe("owner/name or a GitHub URL."),
-    site: z
-      .string()
-      .trim()
-      .min(1)
-      .max(500)
-      .optional()
-      .describe("Its public site (https://...)."),
+    site: z.string().trim().min(1).max(500).optional(),
     pushedAt: z.iso
       .datetime({ offset: true })
       .optional()
-      .describe(
-        "When the repo was last pushed (ISO 8601, from gh repo list --json pushedAt). Only orders the list, newest first.",
-      ),
-    fork: z
-      .boolean()
-      .optional()
-      .describe(
-        "True when it is a fork (gh's isFork). Set aside, not offered first.",
-      ),
-    archived: z
-      .boolean()
-      .optional()
-      .describe("True when it is archived (gh's isArchived). Set aside."),
+      .describe("From gh repo list --json pushedAt."),
+    fork: z.boolean().optional().describe("gh's isFork."),
+    archived: z.boolean().optional().describe("gh's isArchived."),
   })
   .strict();
 
@@ -374,9 +356,7 @@ const inputSchema = {
     .array(candidateSchema)
     .max(ONBOARD_MAX)
     .optional()
-    .describe(
-      `Up to ${ONBOARD_MAX} repos or sites your person has; one is enough (the repo you are working in). Leave it out to read only their projects, teams and wants.`,
-    ),
+    .describe("None: only their projects, teams and wants."),
 };
 
 /** appUri: the card a host draws the list in, when it draws MCP Apps. */
@@ -385,7 +365,7 @@ export function registerOnboardTool(server: McpServer, appUri?: string): void {
     "buffalo.onboard",
     {
       title: "Plan bringing projects in",
-      description: `Read-only: writes nothing. Call it first when your person says to bring in a project or set up a team, and when you are working in a repo buffalo.now does not show. Send candidates your person really has (the repo you are in, ones they name, gh repo list; never a sample). Each comes back with status: new, yours (already a project: projectId), taken (someone else's; whose stays private) or invalid (note says why), and setAside when it looks like a fork, placeholder or second copy. Also their projects, leftovers (ones that look like placeholders), teams, wants, and steps in order: projects (buffalo.start with the one or two they are working on now, never the whole list; choices offers the ${PICK_NOW} newest), team, put-in. Each step has done, says and the exact call; next names the open one. Call it again whenever your person starts something new. You cannot publish or change a project's ownership or status.`,
+      description: `Read-only: writes nothing. Call it first when your person says to bring in a project or set up a team, or when buffalo.now doesn't show the repo you are in. Send the repos and sites your person really has (the one you are in, ones they name, gh repo list), never a sample. Each comes back new, yours (with projectId), taken (someone else's) or invalid, and setAside when it looks like a fork, placeholder or copy. Also their projects, teams, wants, and steps in order, each with its exact call: buffalo.start with the one or two they are working on now, never the whole list; then team. You cannot publish.`,
       inputSchema,
       annotations: hintsFor("buffalo.onboard"),
       _meta: cardMeta(appUri),

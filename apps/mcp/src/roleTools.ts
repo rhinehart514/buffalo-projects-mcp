@@ -13,7 +13,10 @@ import { call } from "./hosted.js";
  * open stay the person's to press on the page, as sign-in promises.
  */
 
-export const ROLE_TOOL_NAMES = ["buffalo.roles", "buffalo.role_draft"] as const satisfies readonly AgentToolName[];
+export const ROLE_TOOL_NAMES = [
+  "buffalo.roles",
+  "buffalo.role_draft",
+] as const satisfies readonly AgentToolName[];
 
 export function registerRoleTools(
   server: McpServer,
@@ -24,11 +27,11 @@ export function registerRoleTools(
     "buffalo.roles",
     {
       title: "Your person's own job listings, as an employer",
-      description: `For a person who hires: each organization whose page they keep (organizations[].id, name, page) and its jobs. state is listed (read from the employer's site), posted, down (nobody said it was still open), filled, closed or draft; standing says it in words. ${
+      description: `For a person who hires: each organization page they keep and its jobs. state is listed (read from the employer's site), posted, down (nobody said it was still open), filled, closed or draft. ${
         sync
           ? "mayChange: true means your person let you keep those jobs current with buffalo.role_sync; only they can turn that on, on the page. Otherwise give them the page: you can't answer or post."
-          : "Give your person the page to answer still hiring or filled, or to post a draft: you can't."
-      } To look for work use search_jobs.`,
+          : "Give your person the page to say still hiring or filled, or to post a draft: you can't."
+      } To look for work, search_jobs.`,
       inputSchema: {},
       annotations: hintsFor("buffalo.roles"),
     },
@@ -40,13 +43,13 @@ export function registerRoleTools(
     {
       title: "Draft a job for your person's organization",
       description:
-        "Drafts one job on an organization's page your person keeps. Pass pasted (the posting's words or its link), or the fields, which win over it. Use only what your person or the posting said, never a guess. If something is missing nothing is saved and missing says what to ask. Only their team sees a draft: give your person post, the page where they press Post it. The same title again changes the draft.",
+        "Draft one job on an organization page your person keeps, from pasted (the posting's words or link) or the fields, which win. Only what your person or the posting said. If something is missing nothing is saved, and missing says what to ask. Give your person post, where they press Post it. The same title changes the draft.",
       inputSchema: {
         organizationId: z
           .string()
           .min(1)
           .max(200)
-          .describe("From buffalo.roles, when they keep more than one page.")
+          .describe("From buffalo.roles, when they keep more than one.")
           .optional(),
         pasted: z.string().min(3).max(20_000).optional(),
         title: z.string().min(1).max(160).optional(),
@@ -55,7 +58,7 @@ export function registerRoleTools(
           .string()
           .min(1)
           .max(120)
-          .describe("As the employer states it, e.g. $19–$22 an hour.")
+          .describe("As the employer states it: $19–$22 an hour.")
           .optional(),
         location: z.string().min(1).max(160).optional(),
         apply: z.string().min(3).max(2000).optional(),
@@ -87,7 +90,7 @@ function registerSyncTool(server: McpServer): void {
           .string()
           .min(1)
           .max(200)
-          .describe("From buffalo.roles, when they keep more than one page.")
+          .describe("From buffalo.roles, when they keep more than one.")
           .optional(),
         idempotencyKey: z
           .string()

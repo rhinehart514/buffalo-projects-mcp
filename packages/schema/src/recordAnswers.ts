@@ -509,6 +509,28 @@ export const personAnswerSchema = z.looseObject({
     )
     .default([]),
   went: z.array(z.unknown()).default([]),
+  /** What they told the site they're doing, in their own words. */
+  making: z
+    .array(
+      z.looseObject({
+        id: z.string().optional(),
+        said: z.string(),
+        name: z.string(),
+        for: z.enum(["make", "sell", "work", "idea", "hire"]),
+        have: z.array(z.string()),
+        projectId: z.string().nullable(),
+        stuck: z.string().nullable(),
+        sent: z.array(
+          z.looseObject({
+            what: z.string(),
+            to: z.string(),
+            on: z.string(),
+            state: z.string(),
+          }),
+        ),
+      }),
+    )
+    .default([]),
   interests: z
     .array(
       z.looseObject({

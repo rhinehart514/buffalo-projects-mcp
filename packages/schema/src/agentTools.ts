@@ -33,6 +33,7 @@ export const agentToolNameSchema = z.enum([
   "buffalo.week",
   "buffalo.now",
   "buffalo.account",
+  "buffalo.save_to_list",
 ]);
 export type AgentToolName = z.infer<typeof agentToolNameSchema>;
 
@@ -298,6 +299,10 @@ const TOOLS: Readonly<Record<AgentToolName, AgentTool>> = {
   "buffalo.account": {
     acts: "reads",
     line: () => ["Read", "what is held about you"],
+  },
+  "buffalo.save_to_list": {
+    acts: "writes",
+    line: () => ["Changed", "what’s on your list"],
   },
 };
 

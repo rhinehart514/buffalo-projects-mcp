@@ -61,34 +61,22 @@ const startItemSchema = z
       .trim()
       .min(1)
       .max(RECORD_LIMITS.clientId)
-      .describe(
-        'Your stable id for this project, reused on retry: e.g. "github:owner/name". The same clientId never makes a second project.',
-      ),
+      .describe('Your stable id: "github:owner/name". Reuse it on retry.'),
     name: z.string().trim().min(1).max(RECORD_LIMITS.nameLength),
     line: z
       .string()
       .trim()
       .max(RECORD_LIMITS.lineLength)
       .optional()
-      .describe(
-        "One line: what it is. Leave it out to use the repo's GitHub description.",
-      ),
+      .describe("What it is. The repo's description by default."),
     repo: z
       .string()
       .trim()
       .min(1)
       .max(500)
       .optional()
-      .describe(
-        "owner/name or a GitHub URL. Its last twelve weeks are read now.",
-      ),
-    site: z
-      .string()
-      .trim()
-      .min(1)
-      .max(500)
-      .optional()
-      .describe("The project's public site (https://...). Checked now."),
+      .describe("owner/name or a GitHub URL."),
+    site: z.string().trim().min(1).max(500).optional(),
   })
   .strict();
 
@@ -162,7 +150,7 @@ export function registerStartTool(server: McpServer): void {
     "buffalo.start",
     {
       title: "Start projects",
-      description: `Start projects, up to ${START_MAX} a call: each with a name, one line, and its GitHub repo and site if it has them, read now so its charts fill today. Call buffalo.onboard first and start only the ones your person picked, never your own pick or a sample to see if it works. Each is private and owned by your person; nothing becomes public. Idempotent by clientId: a repo already on one of their projects returns that project (started: false); one another project confirmed is refused. Each sources entry's says gives the next step for a private repo (install) or one not shown to be theirs. If remaining is not empty, call again. You cannot publish or change a project's ownership or status.`,
+      description: `Start projects your person picked, never your own pick or a sample. Call buffalo.onboard first. Each is private and theirs, nothing becomes public (you cannot publish), and its repo and site are read now. A repo already on one of their projects returns that project (started: false); one another project confirmed is refused. A source's says gives the next step for a private repo or one not shown to be theirs. If remaining isn't empty, call again.`,
       inputSchema: {
         projects: z.array(startItemSchema).min(1).max(START_MAX),
       },
