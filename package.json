@@ -12,6 +12,6 @@
     "test": "vitest run --config vitest.packages.config.ts"
   },
   "devDependencies": {
-    "vitest": "^3.2.7"
+    "vitest": "^4.1.11"
   }
 }
