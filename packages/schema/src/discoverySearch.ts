@@ -328,6 +328,12 @@ export const searchEventsMcpInputSchema = z
       .describe(
         'Any of these. For founders and developers: ["startups", "tech"]. maker is mostly craft and 3D printing classes: only when they ask for it.',
       ),
+    picks: z
+      .enum(["weekend"])
+      .optional()
+      .describe(
+        "weekend: only the short list chosen at buffaloprojects.com/weekend, a few one-off things a day.",
+      ),
     newSince: validDate
       .optional()
       .describe(
