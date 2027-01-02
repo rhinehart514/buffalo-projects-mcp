@@ -213,6 +213,8 @@ export const briefOpSchema = z.discriminatedUnion(
         text: z.string().trim().max(RECORD_BRIEF_LIMITS.line),
         /** Replaces this line; empty text removes it. */
         lineId: id.optional(),
+        /** `brief.version` as the person read it: a newer one refuses this. */
+        expectedVersion: z.number().int().min(1),
       })
       .strict(),
   ],

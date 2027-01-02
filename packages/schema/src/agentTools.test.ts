@@ -133,10 +133,7 @@ describe("agent tools", () => {
       }),
     ).toEqual({ count: 2 });
     expect(
-      agentCallDetail(
-        "buffalo.project",
-        agentCallArgsSchema.parse("nonsense"),
-      ),
+      agentCallDetail("buffalo.project", agentCallArgsSchema.parse("nonsense")),
     ).toEqual({});
   });
 

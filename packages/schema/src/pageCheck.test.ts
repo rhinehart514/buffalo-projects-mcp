@@ -1,12 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { decodeHtmlEntities } from "./htmlEntities";
-import {
-  highestStage,
-  onPlatform,
-  pageAnswer,
-  pageSignals,
-} from "./pageCheck";
+import { highestStage, onPlatform, pageAnswer, pageSignals } from "./pageCheck";
 
 describe("pageSignals", () => {
   it("reads what the page itself says, decoded, and no price from a script", () => {

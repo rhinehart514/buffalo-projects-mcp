@@ -174,6 +174,8 @@ export const projectAnswerSchema = z.looseObject({
   people: z
     .record(z.string(), z.looseObject({ name: z.string().nullish() }))
     .default({}),
+  /** Whoever started it, or took that over: only they remove people or delete it. */
+  starter: z.string().nullable().default(null),
   sources: z
     .array(
       z.looseObject({ id: z.string(), kind: z.string(), label: z.string() }),

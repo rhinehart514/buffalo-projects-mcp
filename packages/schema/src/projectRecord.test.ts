@@ -24,8 +24,23 @@ const T = "2026-12-01T00:00:00.000Z";
 describe("the brief after 12/12", () => {
   it("takes a person's write", () => {
     expect(
-      briefOpSchema.parse({ op: "write", section: "making", text: "A thing" }),
-    ).toEqual({ op: "write", section: "making", text: "A thing" });
+      briefOpSchema.parse({
+        op: "write",
+        section: "making",
+        text: "A thing",
+        expectedVersion: 3,
+      }),
+    ).toMatchObject({ text: "A thing", expectedVersion: 3 });
+  });
+
+  it("refuses a write that doesn't say which version it read", () => {
+    expect(
+      briefOpSchema.safeParse({
+        op: "write",
+        section: "making",
+        text: "A thing",
+      }).success,
+    ).toBe(false);
   });
 
   it.each(Object.entries(RETIRED_BRIEF_OPS))(
